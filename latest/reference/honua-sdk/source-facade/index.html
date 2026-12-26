@@ -1528,6 +1528,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.query_all" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1747,6 +1758,17 @@
     <span class="md-ellipsis">
       
         query
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pages
       
     </span>
   </a>
@@ -2400,6 +2422,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.query_all" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2619,6 +2652,17 @@
     <span class="md-ellipsis">
       
         query
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pages
       
     </span>
   </a>
@@ -3167,7 +3211,7 @@ capabilities.</p>
 
 
 <h3 id="honua_sdk.source.Source.query" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">verify</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.query" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -3177,32 +3221,26 @@ capabilities.</p>
         <p>Run a canonical source query and collect normalized features.</p>
 <p>Accepts a :class:<code>Query</code> (or mapping) plus canonical keyword overrides
 from :class:<code>QueryOptions</code>. It reads every page of
-the result up to <code>limit</code>. Use :meth:<code>stream</code> to process a large
-result without holding all of it.</p>
+the result up to <code>limit</code>. Use :meth:<code>stream</code> or :meth:<code>pages</code> to
+process a large result without holding all of it.</p>
 
 
-<p><span class="doc-section-title">Raises:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="../errors/#honua_sdk.errors.HonuaIncompleteResultError">HonuaIncompleteResultError</a></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>The server stopped advancing before
-the last row.</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.Source.pages" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">pages</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.source.Source.pages" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Yield page-sized :class:<code>Result</code> batches without loading the whole layer into memory.</p>
 
 
     </div>
@@ -3753,7 +3791,7 @@ capabilities.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.query" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">verify</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -3765,6 +3803,28 @@ capabilities.</p>
     <div class="doc doc-contents ">
 
         <p>Async counterpart to :meth:<code>Source.query</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.AsyncSource.pages" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">pages</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.source.AsyncSource.pages" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Async counterpart to :meth:<code>Source.pages</code>.</p>
 
 
     </div>

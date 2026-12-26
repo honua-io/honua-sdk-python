@@ -43,9 +43,8 @@ from honua_gp._dispatch import (
     raise_unsupported,
 )
 from honua_gp._errors import (
-    ExecuteError,
     HonuaGpConfigurationError,
-    HonuaGpResolveError,
+    wrap_execute_error,
 )
 from honua_gp._layer_reads import layer_alias, open_layer
 from honua_gp._process_tools import Result, run_layer_process
@@ -184,20 +183,10 @@ def SelectLayerByAttribute(
                 raise HonuaGpConfigurationError("SelectLayerByAttribute invert_where_clause needs a where_clause.")
             effective_where = f"NOT ({where_clause})"
 
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor_for(qualified)):
             selection = change_selection(
                 alias, normalized_type, lambda layer: layer.matching_ids(effective_where)
             )
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(qualified),
-                cause=exc,
-            ) from exc
         record["result_shape"] = _shape_of({"layer": alias.name, "count": selection.count})
         return selection
 
@@ -212,18 +201,8 @@ def GetCount(in_rows: Any) -> int:
     # backend is reached (e.g. ``GetCount(None)`` -> ``HonuaGpResolveError``,
     # or an unconfigured session -> ``HonuaGpConfigurationError``).
     with record_call(qualified, args=(in_rows,), kwargs={}, writer=session.audit_writer()) as record:
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor_for(qualified)):
             count = open_layer(in_rows, session=session).count()
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(qualified),
-                cause=exc,
-            ) from exc
         record["result_shape"] = _shape_of({"count": count})
         return count
 
@@ -551,18 +530,8 @@ def Describe(dataset: Any, data_type: Any = None) -> DescribeResult:
     # it silently. It never influences the resolved schema.
     audit_kwargs = {"data_type": data_type} if data_type is not None else {}
     with record_call(qualified, args=(dataset,), kwargs=audit_kwargs, writer=session.audit_writer()) as record:
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor_for(qualified)):
             schema = _fetch_layer_schema(dataset)
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(qualified),
-                cause=exc,
-            ) from exc
         result = _describe_result_from_schema(dataset, schema)
         record["result_shape"] = _shape_of({"fields": len(result.fields), "shapeType": result.shapeType})
         return result
@@ -587,18 +556,8 @@ def ListFields(
     with record_call(
         qualified, args=(dataset, wild_card, field_type), kwargs={}, writer=session.audit_writer()
     ) as record:
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor_for(qualified)):
             schema = _fetch_layer_schema(dataset)
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(qualified),
-                cause=exc,
-            ) from exc
         fields = [_field_describe_from_schema_field(entry) for entry in getattr(schema, "fields", ())]
         fields = _filter_fields(fields, wild_card=wild_card, field_type=field_type)
         record["result_shape"] = _shape_of({"fields": len(fields)})

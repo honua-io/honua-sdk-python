@@ -11,13 +11,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from honua_sdk.errors import HonuaError
-
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._dispatch import raise_unsupported
 from ._distance import Distance, parse_optional_distance
-from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError
+from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._geojson import geometry_to_geojson, materialize_feature_collection
 from ._layer_reads import LayerReader, dataset_srid, layer_alias
 from ._projector_helpers import bind_named_args
@@ -52,7 +50,6 @@ _OVERLAP_TO_REL: dict[str, str] = {
     "ENVELOPE_INTERSECTS": "envelope-intersects",
 }
 _DISTANCE_OVERLAP_TYPES = frozenset({"INTERSECT", "WITHIN_A_DISTANCE"})
-_BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, OSError)
 
 
 @dataclass(frozen=True)
@@ -242,18 +239,12 @@ def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByLocation requires a layer registered via MakeFeatureLayer; got {spec.in_layer!r}."
             )
-        try:
+        with wrap_execute_error(
+            _QUALIFIED,
+            compat_anchor=anchor_for(_QUALIFIED),
+            options=ErrorWrapOptions(caught=BACKEND_ERRORS),
+        ):
             selection = change_selection(alias, spec.selection_type, _match_finder(spec, session=session))
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except _BACKEND_ERRORS as exc:
-            raise ExecuteError(
-                f"{_QUALIFIED} failed: {exc}",
-                function=_QUALIFIED,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(_QUALIFIED),
-                cause=exc,
-            ) from exc
         record["result_shape"] = _shape_of({"layer": alias.name, "count": selection.count})
         return selection
 

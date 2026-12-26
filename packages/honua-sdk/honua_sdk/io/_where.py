@@ -49,7 +49,12 @@ def column_value(row: Mapping[str, Any], name: str) -> Any:
 
 def _is_missing(value: Any) -> bool:
     """Whether a value is null, which a data frame writes as a number or a time that differs from itself."""
-    return value is None or bool(operator.ne(value, value))
+    if value is None:
+        return True
+    try:
+        return bool(operator.ne(value, value))
+    except TypeError:
+        return True
 
 
 def as_instant(value: Any) -> datetime:

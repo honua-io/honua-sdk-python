@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -138,7 +139,7 @@ class ChainRunConfig:
         if unexpected:
             raise TypeError(f"run() got an unexpected keyword argument {unexpected[0]!r}")
         timeout = options.get("timeout")
-        if timeout is not None and (isinstance(timeout, bool) or timeout <= 0):
+        if timeout is not None and (isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("timeout must be a positive number of seconds.")
         deadline = None if timeout is None else time.monotonic() + float(timeout)
         return cls(deadline=deadline, dismiss_on_cancel=options.get("dismiss_on_cancel"))

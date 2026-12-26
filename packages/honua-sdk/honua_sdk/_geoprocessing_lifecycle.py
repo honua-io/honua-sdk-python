@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -57,7 +58,7 @@ class ArtifactFetchOptions:
     max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES
 
     def __post_init__(self) -> None:
-        if isinstance(self.max_bytes, bool) or self.max_bytes < 1:
+        if isinstance(self.max_bytes, bool) or not isinstance(self.max_bytes, int) or self.max_bytes < 1:
             raise ValueError("max_bytes must be a positive integer.")
 
 
@@ -368,6 +369,22 @@ class WaitOptions:
     timeout: float | None = 120.0
     dismiss_on_timeout: bool = False
     dismiss_on_cancel: bool = True
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.poll_interval, bool)
+            or not isinstance(self.poll_interval, (int, float))
+            or not math.isfinite(self.poll_interval)
+            or self.poll_interval < 0
+        ):
+            raise ValueError("poll_interval must be a finite non-negative number.")
+        if self.timeout is not None and (
+            isinstance(self.timeout, bool)
+            or not isinstance(self.timeout, (int, float))
+            or not math.isfinite(self.timeout)
+            or self.timeout < 0
+        ):
+            raise ValueError("timeout must be a finite non-negative number or None.")
 
 
 @dataclass(frozen=True)

@@ -61,8 +61,10 @@ class LayerDestination:
         if self.load_mode == "upsert" and not self.key_fields:
             raise ValueError("load_mode 'upsert' requires at least one key_fields entry.")
         for key_field in self.key_fields:
-            if not key_field or not key_field.strip():
-                raise ValueError("key_fields entries must be non-empty strings.")
+            if not isinstance(key_field, str) or not _IDENTIFIER_RE.match(key_field):
+                raise ValueError(
+                    f"key_fields entries must match ^[A-Za-z_][A-Za-z0-9_]*$; got {key_field!r}."
+                )
 
     def to_inputs(self) -> JsonObject:
         """Project this destination onto ``sink.honua-layer`` process inputs."""

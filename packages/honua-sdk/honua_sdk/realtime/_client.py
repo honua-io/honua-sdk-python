@@ -192,7 +192,11 @@ class AsyncFeatureStreamClient:
         factory = self._config.connection_factory or default_websocket_connect
         self._connection = await factory(request)
         self._active_transport = "websocket"
-        await self._replay_dynamic_subscriptions()
+        try:
+            await self._replay_dynamic_subscriptions()
+        except BaseException:
+            await self._drop_connection("replay failed")
+            raise
 
     async def _connect_sse(self, *, headers: Mapping[str, str]) -> None:
         query, resume_cursor = self._build_sse_query_params()
@@ -300,7 +304,7 @@ class AsyncFeatureStreamClient:
             except WebSocketClosedError as exc:
                 if self._closed or exc.code in _NON_RETRYABLE_CLOSE_CODES:
                     await self._drop_connection("closed")
-                    if exc.code == WS_CLOSE_POLICY_VIOLATION:
+                    if not self._closed and exc.code == WS_CLOSE_POLICY_VIOLATION:
                         raise FeatureStreamError(
                             "policy-violation",
                             exc.reason or "Stream closed due to policy violation.",
@@ -545,11 +549,11 @@ class AsyncFeatureStreamClient:
         end moves the cursor. Until then the old cursor stays, so that a baseline that was cut off
         is sent again.
         """
-        if self._last_resume_cursor and self._last_resume_cursor.isdigit():
+        if self._last_resume_cursor and self._last_resume_cursor.isascii() and self._last_resume_cursor.isdigit():
             self._last_resume_cursor = head
         for subscription_id, sub_filter in self._dynamic_subscriptions.items():
             cursor = self._subscription_cursors.get(subscription_id) or sub_filter.cursor
-            if cursor and cursor.isdigit():
+            if cursor and cursor.isascii() and cursor.isdigit():
                 self._subscription_cursors[subscription_id] = head
 
     def _update_cursor_state(

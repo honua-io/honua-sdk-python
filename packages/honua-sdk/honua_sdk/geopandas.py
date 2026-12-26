@@ -214,7 +214,12 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
         pts = geom["points"]
         if not pts:
             return None
-        return MultiPoint([Point(*_normalize_geoservices_coord(p, has_z=has_z, has_m=has_m)) for p in pts])
+        points = [
+            Point(*_normalize_geoservices_coord(p, has_z=has_z, has_m=has_m))
+            for p in pts
+            if p is not None and not _coord_is_missing(p[0]) and not _coord_is_missing(p[1])
+        ]
+        return MultiPoint(points) if points else None
 
     if "paths" in geom:
         paths = geom["paths"]
@@ -392,12 +397,25 @@ def _with_geometry(frame: pd.DataFrame, geometries: list[Any]) -> gpd.GeoDataFra
     return gpd.GeoDataFrame(frame, geometry=name)
 
 
+def _is_exact_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _loses_float_precision(value: Any) -> bool:
+    if not _is_exact_int(value):
+        return False
+    try:
+        return bool(int(float(value)) != value)
+    except OverflowError:
+        return True
+
+
 def _exact_integers(frame: pd.DataFrame, rows: list[dict[str, Any]]) -> pd.DataFrame:
     """Restore the integers of *rows* that pandas rounded because their column also holds nulls or decimals."""
     for name in frame.select_dtypes("float").columns:
         values = [row.get(name) for row in rows]
-        if any(isinstance(value, int) and int(float(value)) != value for value in values):
-            whole = all(value is None or (isinstance(value, int) and abs(value) < 2**63) for value in values)
+        if any(_loses_float_precision(value) for value in values):
+            whole = all(value is None or (_is_exact_int(value) and -(2**63) <= value < 2**63) for value in values)
             frame[name] = pd.array(values, dtype="Int64") if whole else pd.Series(values, dtype=object)
     return frame
 
@@ -737,6 +755,8 @@ def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
 
 def _geojson_value(value: Any) -> Any:
     value = _json_safe_value(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"GeoJSON requires finite numbers; got {value!r}.")
     if not isinstance(value, Decimal):
         return value
     if not value.is_finite():
@@ -762,5 +782,6 @@ def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
         try:
             return value.item()
         except (TypeError, ValueError):
-            pass
+            if hasattr(value, "tolist"):
+                return _json_safe_value(value.tolist())
     return value

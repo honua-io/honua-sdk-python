@@ -82,11 +82,9 @@ def _features_equal(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool
     )
 
 
-def _index_features(
+def _index_edited_features(
     features: list[dict[str, Any]],
     id_field: str,
-    *,
-    allow_missing: bool,
 ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
     indexed: dict[int, dict[str, Any]] = {}
     new_rows: list[dict[str, Any]] = []
@@ -96,15 +94,23 @@ def _index_features(
             raise ValueError(f"Object ID column {id_field!r} is missing from feature attributes.")
         raw_id = attrs[id_field]
         if _is_missing_id(raw_id):
-            if allow_missing:
-                new_rows.append(feature)
-                continue
-            raise ValueError(f"Baseline object ID column {id_field!r} contains a missing ID.")
+            new_rows.append(feature)
+            continue
         oid = _normalize_id(raw_id, id_field)
         if oid in indexed:
             raise ValueError(f"Duplicate object ID {oid} in column {id_field!r}.")
         indexed[oid] = feature
     return indexed, new_rows
+
+
+def _index_baseline_features(
+    features: list[dict[str, Any]],
+    id_field: str,
+) -> dict[int, dict[str, Any]]:
+    indexed, missing = _index_edited_features(features, id_field)
+    if missing:
+        raise ValueError(f"Baseline object ID column {id_field!r} contains a missing ID.")
+    return indexed
 
 
 def diff_geodataframes(
@@ -122,8 +128,8 @@ def diff_geodataframes(
     if resolved_id not in original.columns or resolved_id not in edited.columns:
         raise ValueError(f"Object ID column {resolved_id!r} must exist in both original and edited frames.")
 
-    before_map, _ = _index_features(geodataframe_to_features(original), resolved_id, allow_missing=False)
-    after_map, missing_id_adds = _index_features(geodataframe_to_features(edited), resolved_id, allow_missing=True)
+    before_map = _index_baseline_features(geodataframe_to_features(original), resolved_id)
+    after_map, missing_id_adds = _index_edited_features(geodataframe_to_features(edited), resolved_id)
 
     adds = list(missing_id_adds)
     updates: list[dict[str, Any]] = []

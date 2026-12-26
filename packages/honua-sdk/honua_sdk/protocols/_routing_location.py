@@ -33,14 +33,12 @@ _PROBLEM_TYPE_WIRE: Mapping[str, str] = {
 }
 
 
-def _finite_number(value: Any, label: str, *, positive: bool) -> float:
+def _positive_finite(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise HonuaRoutingError(f"{label} must be a finite number.")
     as_float = float(value)
-    if positive and as_float <= 0:
+    if as_float <= 0:
         raise HonuaRoutingError(f"{label} must be a positive finite number.")
-    if not positive and as_float < 0:
-        raise HonuaRoutingError(f"{label} must be non-negative.")
     return as_float
 
 
@@ -54,7 +52,7 @@ def _serialize_demand_points(
         if isinstance(entry, DemandPoint):
             x = float(entry.x)
             y = float(entry.y)
-            weight = _finite_number(entry.weight, f"demand_points[{idx}].weight", positive=True)
+            weight = _positive_finite(entry.weight, f"demand_points[{idx}].weight")
             attrs: dict[str, Any] = {"Weight": weight}
             if entry.name is not None:
                 attrs["Name"] = entry.name
@@ -111,7 +109,7 @@ def build_location_allocation_form(
         "numberFacilitiesToFind": str(count),
     }
     if opts.cutoff is not None:
-        form["impedanceCutoff"] = str(_finite_number(opts.cutoff, "cutoff", positive=True))
+        form["impedanceCutoff"] = str(_positive_finite(opts.cutoff, "cutoff"))
     return _apply_common_options(form, opts)
 
 

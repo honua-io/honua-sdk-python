@@ -6,7 +6,7 @@ import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
@@ -46,7 +46,7 @@ def _format_iso(value: date | datetime) -> str:
     if isinstance(value, datetime):
         if value.tzinfo is None:
             return value.isoformat()
-        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
     return value.isoformat()
 
 
@@ -249,76 +249,82 @@ _ODATA_OPS = {"=": "eq", "<>": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge
 def to_geoservices_sql(expr: FilterExpr) -> str:
     """Compile ``expr`` to a GeoServices SQL ``where`` clause (rejects spatial predicates)."""
     if isinstance(expr, ComparisonExpr):
-        return f"{expr.field} {expr.op} {_sql_literal(expr.value)}"
-    if isinstance(expr, InExpr):
+        result = f"{expr.field} {expr.op} {_sql_literal(expr.value)}"
+    elif isinstance(expr, InExpr):
         items = ", ".join(_sql_literal(v) for v in expr.values)
-        return f"{expr.field} IN ({items})"
-    if isinstance(expr, NullExpr):
-        return f"{expr.field} IS {'NOT NULL' if expr.negated else 'NULL'}"
-    if isinstance(expr, LikeExpr):
-        return f"{expr.field} LIKE {_quote_sql(expr.pattern)}"
-    if isinstance(expr, BetweenExpr):
-        return f"{expr.field} BETWEEN {_sql_literal(expr.low)} AND {_sql_literal(expr.high)}"
-    if isinstance(expr, AndExpr):
-        return f"({to_geoservices_sql(expr.left)} AND {to_geoservices_sql(expr.right)})"
-    if isinstance(expr, OrExpr):
-        return f"({to_geoservices_sql(expr.left)} OR {to_geoservices_sql(expr.right)})"
-    if isinstance(expr, NotExpr):
-        return f"(NOT {to_geoservices_sql(expr.expr)})"
-    if isinstance(expr, IntersectsExpr):
+        result = f"{expr.field} IN ({items})"
+    elif isinstance(expr, NullExpr):
+        result = f"{expr.field} IS {'NOT NULL' if expr.negated else 'NULL'}"
+    elif isinstance(expr, LikeExpr):
+        result = f"{expr.field} LIKE {_quote_sql(expr.pattern)}"
+    elif isinstance(expr, BetweenExpr):
+        result = f"{expr.field} BETWEEN {_sql_literal(expr.low)} AND {_sql_literal(expr.high)}"
+    elif isinstance(expr, AndExpr):
+        result = f"({to_geoservices_sql(expr.left)} AND {to_geoservices_sql(expr.right)})"
+    elif isinstance(expr, OrExpr):
+        result = f"({to_geoservices_sql(expr.left)} OR {to_geoservices_sql(expr.right)})"
+    elif isinstance(expr, NotExpr):
+        result = f"(NOT {to_geoservices_sql(expr.expr)})"
+    elif isinstance(expr, IntersectsExpr):
         raise ValueError(
             "GeoServices SQL 'where' clauses cannot express spatial predicates; "
             "pass geometry/spatial_filter separately via to_grpc_filter() or Query.spatial."
         )
-    raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+    else:
+        raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+    return result
 
 
 def to_cql2_text(expr: FilterExpr) -> str:
     """Compile ``expr`` to an OGC CQL2-text filter expression."""
     if isinstance(expr, ComparisonExpr):
-        return f"{expr.field} {expr.op} {_cql2_literal(expr.value)}"
-    if isinstance(expr, InExpr):
+        result = f"{expr.field} {expr.op} {_cql2_literal(expr.value)}"
+    elif isinstance(expr, InExpr):
         items = ", ".join(_cql2_literal(v) for v in expr.values)
-        return f"{expr.field} IN ({items})"
-    if isinstance(expr, NullExpr):
-        return f"{expr.field} IS {'NOT NULL' if expr.negated else 'NULL'}"
-    if isinstance(expr, LikeExpr):
-        return f"{expr.field} LIKE {_quote_sql(expr.pattern)}"
-    if isinstance(expr, BetweenExpr):
-        return f"{expr.field} BETWEEN {_cql2_literal(expr.low)} AND {_cql2_literal(expr.high)}"
-    if isinstance(expr, IntersectsExpr):
-        return f"S_INTERSECTS({expr.geometry_field}, {expr.wkt})"
-    if isinstance(expr, AndExpr):
-        return f"({to_cql2_text(expr.left)} AND {to_cql2_text(expr.right)})"
-    if isinstance(expr, OrExpr):
-        return f"({to_cql2_text(expr.left)} OR {to_cql2_text(expr.right)})"
-    if isinstance(expr, NotExpr):
-        return f"(NOT {to_cql2_text(expr.expr)})"
-    raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+        result = f"{expr.field} IN ({items})"
+    elif isinstance(expr, NullExpr):
+        result = f"{expr.field} IS {'NOT NULL' if expr.negated else 'NULL'}"
+    elif isinstance(expr, LikeExpr):
+        result = f"{expr.field} LIKE {_quote_sql(expr.pattern)}"
+    elif isinstance(expr, BetweenExpr):
+        result = f"{expr.field} BETWEEN {_cql2_literal(expr.low)} AND {_cql2_literal(expr.high)}"
+    elif isinstance(expr, IntersectsExpr):
+        result = f"S_INTERSECTS({expr.geometry_field}, {expr.wkt})"
+    elif isinstance(expr, AndExpr):
+        result = f"({to_cql2_text(expr.left)} AND {to_cql2_text(expr.right)})"
+    elif isinstance(expr, OrExpr):
+        result = f"({to_cql2_text(expr.left)} OR {to_cql2_text(expr.right)})"
+    elif isinstance(expr, NotExpr):
+        result = f"(NOT {to_cql2_text(expr.expr)})"
+    else:
+        raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+    return result
 
 
 def to_odata_filter(expr: FilterExpr) -> str:
     """Compile ``expr`` to an OData v4 ``$filter`` expression."""
     if isinstance(expr, ComparisonExpr):
-        return f"{expr.field} {_ODATA_OPS[expr.op]} {_odata_literal(expr.value)}"
-    if isinstance(expr, InExpr):
+        result = f"{expr.field} {_ODATA_OPS[expr.op]} {_odata_literal(expr.value)}"
+    elif isinstance(expr, InExpr):
         items = ", ".join(_odata_literal(v) for v in expr.values)
-        return f"{expr.field} in ({items})"
-    if isinstance(expr, NullExpr):
-        return f"{expr.field} {'ne' if expr.negated else 'eq'} null"
-    if isinstance(expr, LikeExpr):
-        return _odata_like(expr)
-    if isinstance(expr, BetweenExpr):
-        return f"({expr.field} ge {_odata_literal(expr.low)} and {expr.field} le {_odata_literal(expr.high)})"
-    if isinstance(expr, IntersectsExpr):
-        return f"geo.intersects({expr.geometry_field}, geography'SRID=4326;{expr.wkt}')"
-    if isinstance(expr, AndExpr):
-        return f"({to_odata_filter(expr.left)} and {to_odata_filter(expr.right)})"
-    if isinstance(expr, OrExpr):
-        return f"({to_odata_filter(expr.left)} or {to_odata_filter(expr.right)})"
-    if isinstance(expr, NotExpr):
-        return f"(not {to_odata_filter(expr.expr)})"
-    raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+        result = f"{expr.field} in ({items})"
+    elif isinstance(expr, NullExpr):
+        result = f"{expr.field} {'ne' if expr.negated else 'eq'} null"
+    elif isinstance(expr, LikeExpr):
+        result = _odata_like(expr)
+    elif isinstance(expr, BetweenExpr):
+        result = f"({expr.field} ge {_odata_literal(expr.low)} and {expr.field} le {_odata_literal(expr.high)})"
+    elif isinstance(expr, IntersectsExpr):
+        result = f"geo.intersects({expr.geometry_field}, geography'SRID=4326;{expr.wkt}')"
+    elif isinstance(expr, AndExpr):
+        result = f"({to_odata_filter(expr.left)} and {to_odata_filter(expr.right)})"
+    elif isinstance(expr, OrExpr):
+        result = f"({to_odata_filter(expr.left)} or {to_odata_filter(expr.right)})"
+    elif isinstance(expr, NotExpr):
+        result = f"(not {to_odata_filter(expr.expr)})"
+    else:
+        raise TypeError(f"Unsupported filter expression: {type(expr).__name__}.")
+    return result
 
 
 def _odata_like(expr: LikeExpr) -> str:

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 
@@ -436,8 +437,6 @@ class AsyncStacClient(_AsyncProtocol):
 
 def to_pystac_item(item: Mapping[str, Any]) -> Any:
     """Convert a STAC item mapping to a ``pystac.Item`` (requires optional ``pystac`` package)."""
-    import importlib
-
     try:
         pystac = importlib.import_module("pystac")
     except ModuleNotFoundError as exc:

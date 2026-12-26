@@ -5,6 +5,7 @@
 * [Honua Python SDK](index.md)
 * [Long-form documentation map](README.md)
 * [What this repository owns](features/README.md)
+* [Starter agent skills (drafts)](agent-skills/README.md)
 * [Command-line clients](cli/README.md)
 * [Analyst demo suite](demo-suite.md)
 * [Runnable examples](examples.md)
@@ -17,6 +18,9 @@
 ## Guides
 
 * [Manage alerts, webhook channels, schedules, and bulk transfers](admin-alerts-webhooks-schedules.md)
+* [Skill draft: governed AI agent tools workflow](agent-skills/agent-tools-workflow.md)
+* [Skill draft: connect and discover Honua data](agent-skills/connect-data.md)
+* [Skill draft: spatial queries, statistics, and safe edits](agent-skills/spatial-queries-and-edits.md)
 * [Build safe AI agent tools with honua_sdk.agent_tools](agent-tools.md)
 * [Connect AI framework adapters and read/write local CSV and FlatGeobuf](ai-adapters-and-local-io.md)
 * [Authenticate a client](auth.md)

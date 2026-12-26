@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Work with Honua Server Zarr datacube stores and chunks, NAServer network routing solvers, and bounded PMTiles v3 archives plus TileJSON discovery.">
+        <meta name="description" content="Work with Honua Server Zarr datacube tiles, NAServer network routing solvers, and bounded PMTiles v3 archives plus TileJSON discovery.">
       
       
       
@@ -999,10 +999,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#zarr-datacubes-and-chunks" class="md-nav__link">
+  <a href="#zarr-datacube-tiles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Zarr datacubes and chunks
+        Zarr datacube tiles
       
     </span>
   </a>
@@ -1770,10 +1770,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#zarr-datacubes-and-chunks" class="md-nav__link">
+  <a href="#zarr-datacube-tiles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Zarr datacubes and chunks
+        Zarr datacube tiles
       
     </span>
   </a>
@@ -1853,7 +1853,7 @@ invoked explicitly by callers rather than mandatory core SDK operations, they
 are tracked in <code>compatibility/sdk-coverage.v1.json</code> without raising the base
 server capability floor in <code>release/sdk-capability-baseline.json</code>. Inspect
 <code>client.capabilities()</code> to check availability at runtime.</p>
-<h2 id="zarr-datacubes-and-chunks">Zarr datacubes and chunks<a class="headerlink" href="#zarr-datacubes-and-chunks" title="Permanent link">&para;</a></h2>
+<h2 id="zarr-datacube-tiles">Zarr datacube tiles<a class="headerlink" href="#zarr-datacube-tiles" title="Permanent link">&para;</a></h2>
 <p><code>ZarrClient</code> is strictly data-plane: it reads datacube PNG tiles
 (<code>/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}</code>) and offers
 pure client-side readiness helpers (<code>assess</code>, <code>assert_tile_ready</code>). Honua serves

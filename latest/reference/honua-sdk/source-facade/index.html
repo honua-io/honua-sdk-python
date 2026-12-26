@@ -1594,6 +1594,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.save_edits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        save_edits
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.apply_edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1824,6 +1835,17 @@
     <span class="md-ellipsis">
       
         iter_features
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.save_edits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        save_edits
       
     </span>
   </a>
@@ -2488,6 +2510,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.save_edits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        save_edits
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.apply_edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2718,6 +2751,17 @@
     <span class="md-ellipsis">
       
         iter_features
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.save_edits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        save_edits
       
     </span>
   </a>
@@ -3340,6 +3384,24 @@ process a large result without holding all of it.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="honua_sdk.source.Source.save_edits" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">save_edits</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="n">edited</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.source.Source.save_edits" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Compare <em>edited</em> with <em>original</em> and send only added, changed, and deleted rows.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="honua_sdk.source.Source.apply_edits" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">apply_edits</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">adds</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">updates</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deletes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
@@ -3935,6 +3997,28 @@ capabilities.</p>
     <div class="doc doc-contents ">
 
         <p>Alias for <code>stream()</code> using a Python iterator name.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.AsyncSource.save_edits" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">save_edits</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="n">edited</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.source.AsyncSource.save_edits" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Async counterpart to :meth:<code>Source.save_edits</code>.</p>
 
 
     </div>

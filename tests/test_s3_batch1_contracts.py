@@ -17,6 +17,7 @@ from honua_sdk.filters import (
     eq,
     gt,
     intersects_bbox,
+    intersects_wkt,
     is_in,
     is_null,
     like,
@@ -154,3 +155,10 @@ def test_cross_protocol_filter_expressions() -> None:
         eq("bad;drop table", "x")
     with pytest.raises(ValueError, match="arbitrary LIKE pattern"):
         to_odata_filter(like("code", "A_B%C"))
+    with pytest.raises(ValueError, match="Invalid or unsafe WKT"):
+        to_cql2_text(intersects_wkt("POINT(0 0)) OR 1=1 --"))
+    with pytest.raises(ValueError, match="Invalid or unsafe WKT"):
+        to_odata_filter(intersects_wkt("POINT(0 0)' or 1 eq 1 or ''='"))
+    with pytest.raises(ValueError, match="Invalid or unsafe WKT"):
+        intersects_wkt("POINT(0 0))")
+    assert to_cql2_text(eq("d", dt.date())) == "d = DATE('2026-01-15')"

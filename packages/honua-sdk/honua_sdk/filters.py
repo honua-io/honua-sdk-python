@@ -10,6 +10,11 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_WKT_RE = re.compile(
+    r"^(?:POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
+    r"\s*(?:ZM|Z|M)?\s*\([0-9eE+\-.,()\s]+\)$",
+    re.IGNORECASE,
+)
 _BBOX_LEN = 4
 
 Scalar = str | int | float | bool | date | datetime
@@ -60,8 +65,10 @@ def _cql2_literal(value: Scalar) -> str:
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return repr(value)
-    if isinstance(value, (date, datetime)):
+    if isinstance(value, datetime):
         return f"TIMESTAMP({_quote_sql(_format_iso(value))})"
+    if isinstance(value, date):
+        return f"DATE({_quote_sql(value.isoformat())})"
     return _quote_sql(value)
 
 
@@ -153,6 +160,9 @@ class IntersectsExpr(FilterExpr):
         _check_field(self.geometry_field)
         if not isinstance(self.wkt, str) or not self.wkt.strip():
             raise ValueError("Spatial filter WKT must be a non-empty string.")
+        cleaned = self.wkt.strip()
+        if not _WKT_RE.fullmatch(cleaned) or cleaned.count("(") != cleaned.count(")"):
+            raise ValueError(f"Invalid or unsafe WKT geometry for spatial filter: {self.wkt!r}.")
 
 
 @dataclass(frozen=True, slots=True)

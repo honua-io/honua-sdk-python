@@ -19769,6 +19769,11 @@
               "kind": "method",
               "signature": "(self, layer_name: 'str') -> 'JsonObject'"
             },
+            "location_allocation": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, facilities: 'Sequence[RouteStop | tuple[float, float]]', demand_points: 'Sequence[DemandPoint | tuple[float, float]]', options: 'LocationAllocationOptions | None' = None) -> 'LocationAllocationResult'"
+            },
             "od_cost_matrix": {
               "async": true,
               "kind": "method",
@@ -26912,6 +26917,10 @@
             "layer_info": {
               "kind": "method",
               "signature": "(self, layer_name: 'str') -> 'JsonObject'"
+            },
+            "location_allocation": {
+              "kind": "method",
+              "signature": "(self, facilities: 'Sequence[RouteStop | tuple[float, float]]', demand_points: 'Sequence[DemandPoint | tuple[float, float]]', options: 'LocationAllocationOptions | None' = None) -> 'LocationAllocationResult'"
             },
             "od_cost_matrix": {
               "kind": "method",

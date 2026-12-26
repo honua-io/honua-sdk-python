@@ -15,6 +15,7 @@ RouteBarrierKind = Literal["point", "line", "polygon"]
 ServiceAreaDirection = Literal["from_facility", "to_facility"]
 ClosestFacilityDirection = Literal["to_facility", "from_facility"]
 OdMatrixOutputType = Literal["no_lines", "straight_lines"]
+LocationAllocationProblemType = Literal["minimize_impedance", "maximize_coverage", "minimize_facilities"]
 
 
 class HonuaRoutingError(HonuaError):
@@ -27,6 +28,16 @@ class RouteStop:
 
     x: float
     y: float
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DemandPoint:
+    """One weighted demand point for ``NAServer/LocationAllocation/solveLocationAllocation``."""
+
+    x: float
+    y: float
+    weight: float = 1.0
     name: str | None = None
 
 
@@ -89,6 +100,21 @@ class ClosestFacilityOptions:
     cutoff: float | None = None
     travel_direction: ClosestFacilityDirection = "to_facility"
     return_directions: bool = False
+    travel_mode: str | Mapping[str, Any] | None = None
+    barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
+    in_sr: int | None = None
+    out_sr: int = 4326
+    extra_params: Params = None
+
+
+@print_without_credentials
+@dataclass(frozen=True, slots=True)
+class LocationAllocationOptions:
+    """Optional parameters for ``NAServer/LocationAllocation/solveLocationAllocation``."""
+
+    problem_type: LocationAllocationProblemType = "minimize_impedance"
+    facilities_to_find: int = 1
+    cutoff: float | None = None
     travel_mode: str | Mapping[str, Any] | None = None
     barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
     in_sr: int | None = None
@@ -236,6 +262,35 @@ class ClosestFacilityResult:
 
     routes: tuple[ClosestFacilityRoute, ...]
     directions: tuple[RouteDirections, ...]
+    messages: tuple[SolverMessage, ...]
+    raw: JsonObject = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class AllocatedFacility:
+    """One chosen facility returned by ``solveLocationAllocation``."""
+
+    facility_id: int
+    facility_type: int
+    demand_weight: float
+
+
+@dataclass(frozen=True, slots=True)
+class AllocatedDemandPoint:
+    """One demand-point assignment returned by ``solveLocationAllocation``."""
+
+    demand_oid: int
+    facility_id: int
+    weight: float
+    allocated_time: float
+
+
+@dataclass(frozen=True, slots=True)
+class LocationAllocationResult:
+    """Typed result of ``NAServer/LocationAllocation/solveLocationAllocation``."""
+
+    facilities: tuple[AllocatedFacility, ...]
+    demand_points: tuple[AllocatedDemandPoint, ...]
     messages: tuple[SolverMessage, ...]
     raw: JsonObject = field(repr=False)
 

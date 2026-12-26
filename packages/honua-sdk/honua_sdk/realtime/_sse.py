@@ -250,6 +250,8 @@ class _HttpxSseConnection:
             return event_payload
 
         self._exhausted = True
+        if self._buf.data_lines or self._line_buf:
+            raise WebSocketClosedError(1006, "SSE stream ended mid-event")
         raise WebSocketClosedError(1006, "SSE stream ended")
 
     async def close(self, code: int = WS_CLOSE_NORMAL, reason: str = "") -> None:

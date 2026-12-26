@@ -1639,7 +1639,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         when the awaiting task is cancelled, unless ``options.dismiss_on_cancel`` is False,
         and on timeout when ``options.dismiss_on_timeout`` is True.
         """
-        import asyncio
+        import anyio
 
         opts = options or WaitOptions()
         job_id = job.job_id if isinstance(job, GeoprocessingJob) else str(job)
@@ -1657,11 +1657,11 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
                         )
                         raise GeoprocessingTimeoutError(current, opts, outcome)
                     sleep_delay = min(sleep_delay, remaining)
-                await asyncio.sleep(sleep_delay)
+                await anyio.sleep(sleep_delay)
                 with reading_job(current):
                     current = await self.job(job_id)
                 poll_delay = _next_poll_delay(poll_delay)
-        except asyncio.CancelledError:
+        except anyio.get_cancelled_exc_class():
             if opts.dismiss_on_cancel:
                 await self._safe_dismiss(job_id)
             raise

@@ -229,7 +229,7 @@ def test_async_retries_on_connect_error() -> None:
 
     async def _run() -> httpx.Response:
         with patch(
-            "honua_sdk._async_retry.asyncio.sleep",
+            "honua_sdk._async_retry.anyio.sleep",
             new=_noop_async_sleep,
         ):
             return await transport.handle_async_request(request)
@@ -249,7 +249,7 @@ def test_async_retries_on_read_error() -> None:
     )
 
     async def _run() -> httpx.Response:
-        with patch("honua_sdk._async_retry.asyncio.sleep", new=_noop_async_sleep):
+        with patch("honua_sdk._async_retry.anyio.sleep", new=_noop_async_sleep):
             return await transport.handle_async_request(request)
 
     response = asyncio.run(_run())
@@ -285,7 +285,7 @@ def test_async_failed_response_released_before_backoff_sleep() -> None:
     )
 
     async def _run() -> httpx.Response:
-        with patch("honua_sdk._async_retry.asyncio.sleep", new=_sleep):
+        with patch("honua_sdk._async_retry.anyio.sleep", new=_sleep):
             return await transport.handle_async_request(
                 httpx.Request("GET", "http://example.test/")
             )

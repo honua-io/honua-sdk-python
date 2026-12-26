@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import inspect
+import threading
+import weakref
 from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+import anyio
 import httpx
 from anyio import to_thread
 
@@ -58,11 +61,51 @@ def _renewal_of(auth_provider: AuthProvider, rejected: str | None) -> Callable[[
     return refresh if callable(refresh) else None
 
 
+_SYNC_LOCKS_GUARD = threading.Lock()
+_SYNC_FALLBACK_LOCK = threading.Lock()
+_SYNC_LOCKS: weakref.WeakKeyDictionary[Any, threading.Lock] = weakref.WeakKeyDictionary()
+_ASYNC_LOCKS_GUARD = threading.Lock()
+_ASYNC_LOCKS: weakref.WeakKeyDictionary[Any, tuple[int, anyio.Lock]] = weakref.WeakKeyDictionary()
+
+
+def _sync_lock_for(provider: AuthProvider) -> threading.Lock:
+    with _SYNC_LOCKS_GUARD:
+        lock = _SYNC_LOCKS.get(provider)
+        if lock is None:
+            try:
+                lock = threading.Lock()
+                _SYNC_LOCKS[provider] = lock
+            except TypeError:
+                return _SYNC_FALLBACK_LOCK
+        return lock
+
+
+def _async_lock_for(provider: AuthProvider) -> anyio.Lock:
+    token = anyio.lowlevel.current_token()
+    native = token.native_token
+    with _ASYNC_LOCKS_GUARD:
+        entry = _ASYNC_LOCKS.get(provider)
+        if entry is not None and entry[0] == id(native):
+            return entry[1]
+        lock = anyio.Lock()
+        try:
+            _ASYNC_LOCKS[provider] = (id(native), lock)
+        except TypeError:
+            return anyio.Lock()
+        return lock
+
+
 def _invoke_provider_refresh(auth_provider: AuthProvider, rejected: str | None) -> bool:
     refresh_fn = _renewal_of(auth_provider, rejected)
     if refresh_fn is None:
         return False
-    refresh_fn()
+    lock = _sync_lock_for(auth_provider)
+    with lock:
+        if rejected is not None:
+            current = _auth_provider_headers(auth_provider).get("Authorization")
+            if current and current != rejected:
+                return True
+        refresh_fn()
     return True
 
 
@@ -70,12 +113,18 @@ async def _invoke_provider_refresh_async(auth_provider: AuthProvider, rejected: 
     refresh_fn = _renewal_of(auth_provider, rejected)
     if refresh_fn is None:
         return False
-    if inspect.iscoroutinefunction(refresh_fn):
-        await refresh_fn()
-        return True
-    result = await to_thread.run_sync(refresh_fn)
-    if inspect.isawaitable(result):
-        await result
+    lock = _async_lock_for(auth_provider)
+    async with lock:
+        if rejected is not None:
+            current = (await _resolve_dynamic_auth_headers_async(auth_provider)).get("Authorization")
+            if current and current != rejected:
+                return True
+        if inspect.iscoroutinefunction(refresh_fn):
+            await refresh_fn()
+            return True
+        result = await to_thread.run_sync(refresh_fn)
+        if inspect.isawaitable(result):
+            await result
     return True
 
 

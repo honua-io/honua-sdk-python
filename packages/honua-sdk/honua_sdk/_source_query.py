@@ -138,7 +138,10 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
             "query",
             protocol,
             source_id=descriptor.id,
-            reason="Normalized Source.query is currently implemented for FeatureServer, OGC Features, STAC, and OData.",
+            reason=(
+                "Normalized Source.query is currently implemented for "
+                "FeatureServer, OGC Features, STAC, OData, and gRPC."
+            ),
         )
 
     where_value, filter_value = _protocol_filters(protocol, query)

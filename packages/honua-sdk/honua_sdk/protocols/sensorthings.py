@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from honua_sdk._client_protocol import client_base_url
 from honua_sdk._http import encode_path_segment
@@ -60,15 +60,39 @@ def _query_params(options: Mapping[str, Any]) -> dict[str, str]:
     return params
 
 
+_DEFAULT_HTTP_PORT = 80
+_DEFAULT_HTTPS_PORT = 443
+
+
+def _origin_key(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid port in SensorThings URL: {url!r}.") from exc
+    if (scheme == "https" and port == _DEFAULT_HTTPS_PORT) or (scheme == "http" and port == _DEFAULT_HTTP_PORT):
+        port = None
+    return scheme, host, port
+
+
 def _resolve_next_link(base_url: str, next_link: Any) -> str | None:
     if not isinstance(next_link, str) or not next_link.strip():
         return None
     resolved = urljoin(base_url.rstrip("/") + "/", next_link.strip())
-    base_parts = urlsplit(base_url)
     next_parts = urlsplit(resolved)
-    if next_parts.scheme and (next_parts.scheme, next_parts.netloc) != (base_parts.scheme, base_parts.netloc):
+    if next_parts.scheme and _origin_key(resolved) != _origin_key(base_url):
         raise ValueError(f"SensorThings @iot.nextLink crossed origin boundary: {next_parts.netloc!r}.")
     return resolved
+
+
+def _canonical_request_url(base_url: str, path: str, params: Mapping[str, str] | None) -> str:
+    url = urljoin(base_url.rstrip("/") + "/", path)
+    if not params:
+        return url
+    separator = "&" if "?" in url else "?"
+    return f"{url}{separator}{urlencode(sorted(params.items()))}"
 
 
 def _extract_value(payload: Mapping[str, Any]) -> list[JsonObject]:
@@ -135,7 +159,7 @@ class SensorThingsClient(_SyncProtocol):
         for _ in range(max_pages):
             if next_url is None:
                 return
-            canonical = urljoin(base_url.rstrip("/") + "/", next_url)
+            canonical = _canonical_request_url(base_url, next_url, params)
             if canonical in seen_urls:
                 raise RuntimeError("SensorThings pagination encountered a repeated @iot.nextLink URL.")
             seen_urls.add(canonical)
@@ -222,7 +246,7 @@ class AsyncSensorThingsClient(_AsyncProtocol):
         for _ in range(max_pages):
             if next_url is None:
                 return
-            canonical = urljoin(base_url.rstrip("/") + "/", next_url)
+            canonical = _canonical_request_url(base_url, next_url, params)
             if canonical in seen_urls:
                 raise RuntimeError("SensorThings pagination encountered a repeated @iot.nextLink URL.")
             seen_urls.add(canonical)

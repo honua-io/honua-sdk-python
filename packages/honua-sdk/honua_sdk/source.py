@@ -28,6 +28,7 @@ from . import _source_columnar as _col
 from . import _source_grpc as _grpc
 from . import _source_grpc_edits as _grpc_edits
 from ._edit_features import EditFeatures
+from ._geodataframe_diff import save_edits_async, save_edits_sync
 from ._grpc_calls import GrpcCallOptions
 from ._odata_crs import layer_with_requested_crs, require_stored_crs
 from ._selection_batches import SelectionBatches
@@ -277,6 +278,12 @@ class Source:
     ) -> Iterator[QueryFeature]:
         """Alias for ``stream()`` using a Python iterator name."""
         yield from self.stream(query, **options)
+
+    def save_edits(
+        self, original: "gpd.GeoDataFrame", edited: "gpd.GeoDataFrame", **options: Any
+    ) -> tuple[ApplyEditsResult, ...]:
+        """Compare *edited* with *original* and send only added, changed, and deleted rows."""
+        return save_edits_sync(self, (original, edited), options)
 
     def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,
@@ -616,6 +623,12 @@ class AsyncSource:
         """Alias for ``stream()`` using a Python iterator name."""
         async for feature in self.stream(query, **options):
             yield feature
+
+    async def save_edits(
+        self, original: "gpd.GeoDataFrame", edited: "gpd.GeoDataFrame", **options: Any
+    ) -> tuple[ApplyEditsResult, ...]:
+        """Async counterpart to :meth:`Source.save_edits`."""
+        return await save_edits_async(self, (original, edited), options)
 
     async def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,

@@ -11,6 +11,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from honua_sdk._result_crs import spatial_reference_wkid
+
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._dispatch import raise_unsupported
@@ -137,11 +139,7 @@ def _validate_spatial_options(spec: _SpatialSelectSpec, *, session: HonuaSession
 
 
 def _srid_from_mapping(mapping: Mapping[str, Any]) -> int | None:
-    sr = mapping.get("spatialReference")
-    if not isinstance(sr, Mapping):
-        return None
-    candidate = sr.get("latestWkid") or sr.get("wkid")
-    return candidate if isinstance(candidate, int) and not isinstance(candidate, bool) and candidate > 0 else None
+    return spatial_reference_wkid(mapping.get("spatialReference"))
 
 
 def _geometries_from_mapping(raw: Mapping[str, Any]) -> _SelectGeometries:

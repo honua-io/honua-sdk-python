@@ -17,6 +17,7 @@ from ._geocoding_models import (
 )
 from ._http import build_response_error, encode_path_segment, encode_request_path, join_base_path, to_http_error
 from ._responses import parse_json_response_body, required_rows
+from ._result_crs import spatial_reference_wkid
 from .errors import HonuaInvalidArgumentError
 
 _HTTP_ERROR_STATUS = 400
@@ -308,13 +309,8 @@ def _locations_by_id(
 
 
 def _extract_response_wkid(payload: Mapping[str, Any], default_wkid: int) -> int | None:
-    sr = payload.get("spatialReference")
-    if isinstance(sr, Mapping):
-        for key in ("wkid", "latestWkid"):
-            wkid = _coerce_int(sr.get(key))
-            if wkid is not None:
-                return wkid
-    return default_wkid
+    wkid = spatial_reference_wkid(payload.get("spatialReference"))
+    return wkid if wkid is not None else default_wkid
 
 
 def _unmatched_location(object_id: int, input_address: str) -> BatchGeocodeLocation:

@@ -15,6 +15,7 @@ from ._base import (
     _params,
     _SyncProtocol,
 )
+from ._ows_capabilities import WmtsCapabilities, parse_wmts_capabilities
 
 
 class WmtsClient(_SyncProtocol):
@@ -36,6 +37,9 @@ class WmtsClient(_SyncProtocol):
 
     def capabilities(self) -> str:
         return self.request("GetCapabilities").decode("utf-8")
+
+    def parsed_capabilities(self) -> WmtsCapabilities:
+        return parse_wmts_capabilities(self.capabilities())
 
     def tile(self, *, layer: str, tile_matrix_set: str, tile_matrix: str, tile_row: int, tile_col: int, style: str = "default", image_format: str = "image/png", extra_params: Params = None) -> bytes:
         return self.tile_response(
@@ -86,6 +90,9 @@ class AsyncWmtsClient(_AsyncProtocol):
 
     async def capabilities(self) -> str:
         return (await self.request("GetCapabilities")).decode("utf-8")
+
+    async def parsed_capabilities(self) -> WmtsCapabilities:
+        return parse_wmts_capabilities(await self.capabilities())
 
     async def tile(self, *, layer: str, tile_matrix_set: str, tile_matrix: str, tile_row: int, tile_col: int, style: str = "default", image_format: str = "image/png", extra_params: Params = None) -> bytes:
         return (

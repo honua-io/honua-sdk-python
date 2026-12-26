@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
-from honua_sdk import Source
-from honua_sdk.errors import HonuaError
+from honua_sdk import Query, Source
+from honua_sdk.errors import HonuaCapabilityNotSupportedError, HonuaError, HonuaResponseError
 
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
 from ._layer_fields import LayerField, fields_of_schema
@@ -240,6 +240,23 @@ class LayerReader:
     def count(self) -> int:
         if self.object_ids is not None:
             return sum(1 for _ in self.features(fields=(self.oid_field,), include_geometry=False))
+        if isinstance(self.source, Source):
+            count_query = Query(where=self.filter, aggregation={"return_count_only": True})
+            result = self.source.query(count_query)
+            total = getattr(result, "total_count", None)
+            if isinstance(total, int) and not isinstance(total, bool):
+                return total
+            features = getattr(result, "features", None)
+            return len(features) if features is not None else 0
+        count_fn = getattr(self.source, "count", None)
+        if callable(count_fn):
+            try:
+                counted = count_fn(where=self.filter) if self.filter else count_fn()
+            except (HonuaCapabilityNotSupportedError, HonuaResponseError):
+                pass
+            else:
+                if isinstance(counted, int) and not isinstance(counted, bool):
+                    return counted
         result = self.source.query(where=self.filter) if self.filter else self.source.query()
         total = getattr(result, "total_count", None)
         if isinstance(total, int):

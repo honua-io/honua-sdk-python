@@ -20,6 +20,7 @@ from ._base import (
     _params,
     _SyncProtocol,
 )
+from ._ows_capabilities import WmsCapabilities, parse_wms_capabilities
 
 
 def _map_bbox(bbox: BboxValue, crs: str) -> str:
@@ -47,6 +48,9 @@ class WmsClient(_SyncProtocol):
 
     def capabilities(self) -> str:
         return self.request("GetCapabilities").decode("utf-8")
+
+    def parsed_capabilities(self) -> WmsCapabilities:
+        return parse_wms_capabilities(self.capabilities())
 
     def map(self, *, layers: CsvValue, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", styles: str = "", image_format: str = "image/png", extra_params: Params = None) -> bytes:
         return self.map_response(
@@ -135,6 +139,9 @@ class AsyncWmsClient(_AsyncProtocol):
 
     async def capabilities(self) -> str:
         return (await self.request("GetCapabilities")).decode("utf-8")
+
+    async def parsed_capabilities(self) -> WmsCapabilities:
+        return parse_wms_capabilities(await self.capabilities())
 
     async def map(self, *, layers: CsvValue, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", styles: str = "", image_format: str = "image/png", extra_params: Params = None) -> bytes:
         return (

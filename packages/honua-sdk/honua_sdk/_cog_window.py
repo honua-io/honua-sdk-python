@@ -18,6 +18,7 @@ _CHUNKY_PLANAR_CONFIG = 1
 _UINT16_BYTES = 2
 _UINT32_BYTES = 4
 _BITS_PER_BYTE = 8
+_OUTPUT_SIZE_LEN = 2
 
 _PIXEL_BYTE_WIDTH: Mapping[str, int] = {
     "uint8": 1,
@@ -130,12 +131,22 @@ def plan_window_read(
     output_size: tuple[int, int],
 ) -> WindowPlan:
     """Compute the minimal set of COG tiles intersecting *bbox* at *output_size*."""
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in bbox):
+        raise ValueError("bbox coordinates must be finite numbers.")
+    if len(output_size) != _OUTPUT_SIZE_LEN or any(
+        isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in output_size
+    ):
+        raise ValueError("output_size must be a pair of positive integers.")
     overview, gt = _select_overview(metadata, bbox, output_size)
     ox, px, _, oy, _, py = gt
     col_a, col_b = (bbox[0] - ox) / px, (bbox[2] - ox) / px
     row_a, row_b = (bbox[3] - oy) / py, (bbox[1] - oy) / py
+    if not all(math.isfinite(v) for v in (col_a, col_b, row_a, row_b)):
+        raise ValueError("bbox overflows the image pixel grid.")
     col_min, col_max = min(col_a, col_b), max(col_a, col_b)
     row_min, row_max = min(row_a, row_b), max(row_a, row_b)
+    if not (math.isfinite(col_max - col_min) and math.isfinite(row_max - row_min)):
+        raise ValueError("bbox span overflows the image pixel grid.")
 
     if overview.mask is not None:
         _check_mask(overview.mask)

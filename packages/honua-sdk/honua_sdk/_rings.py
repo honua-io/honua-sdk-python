@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from functools import cached_property
 from itertools import pairwise
-from math import hypot, isclose
+from math import hypot, isclose, isfinite
 from typing import Any
 
 Ring = Sequence[Sequence[Any]]
@@ -140,10 +140,16 @@ class _Outline:
     def __init__(self, ring: Ring) -> None:
         self.ring = ring
         self.vertices = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
+        if not all(isfinite(x) and isfinite(y) for x, y in self.vertices):
+            raise ValueError("Ring coordinates must be finite numbers.")
         area = signed_area(ring)
+        if not isfinite(area):
+            raise ValueError("Ring area overflows floating-point range.")
         self.area, self.is_clockwise = abs(area), area < 0
         xs, ys = [x for x, _ in self.vertices], [y for _, y in self.vertices]
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
+        if not (isfinite(self.east - self.west) and isfinite(self.north - self.south)):
+            raise ValueError("Ring extent overflows floating-point range.")
         self.box = (self.west, self.south, self.east, self.north)
         self._bands: list[list[_Edge]] = []
 

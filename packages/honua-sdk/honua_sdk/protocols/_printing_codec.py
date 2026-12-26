@@ -220,7 +220,13 @@ def _parse_float_pair(raw: Any, label: str) -> tuple[float, float]:
     first, second = raw[0], raw[1]
     if isinstance(first, bool) or isinstance(second, bool):
         raise HonuaPrintingError(f"Expected numeric values for {label}.")
-    return (float(first), float(second))
+    try:
+        pair = (float(first), float(second))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HonuaPrintingError(f"Expected numeric values for {label}.") from exc
+    if not (math.isfinite(pair[0]) and math.isfinite(pair[1])):
+        raise HonuaPrintingError(f"Expected finite numeric values for {label}.")
+    return pair
 
 
 def _parse_layout_element(raw: Any) -> PrintLayoutElement | None:
@@ -308,7 +314,7 @@ def parse_layout_templates(payload: JsonObject) -> tuple[PrintLayoutTemplateInfo
     if isinstance(raw_value, str):
         try:
             raw_value = json.loads(raw_value)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise HonuaPrintingError(f"Layout template value is not valid JSON: {exc}") from exc
     if not isinstance(raw_value, list):
         return ()

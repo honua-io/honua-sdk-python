@@ -38,12 +38,15 @@ def _parse_manifest_document(data: str | bytes | Mapping[str, Any]) -> Mapping[s
     if isinstance(data, Mapping):
         document: Any = data
     else:
-        text = data.decode("utf-8") if isinstance(data, bytes) else data
+        try:
+            text = data.decode("utf-8") if isinstance(data, bytes) else data
+        except UnicodeDecodeError as exc:
+            raise HonuaScenePackageError("Offline scene package manifest was not valid UTF-8.") from exc
         if not text or not text.strip():
             raise HonuaScenePackageError("Offline scene package manifest JSON is required.")
         try:
             document = json.loads(text)
-        except JSON_PARSE_ERRORS as exc:
+        except (*JSON_PARSE_ERRORS, RecursionError) as exc:
             raise HonuaScenePackageError("Offline scene package manifest JSON was malformed.") from exc
     if not isinstance(document, Mapping):
         raise HonuaScenePackageError("Offline scene package manifest JSON did not contain an object.")

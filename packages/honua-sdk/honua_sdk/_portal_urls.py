@@ -66,7 +66,10 @@ def _split_portal_urls(portal_url: str) -> tuple[str, str]:
     candidate = portal_url.strip()
     if not candidate or _has_control_character(candidate):
         raise HonuaInvalidArgumentError("Portal URL must be a non-empty URL without control characters.")
-    parts = urlsplit(candidate)
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        raise HonuaInvalidArgumentError("Portal URL is malformed.") from None
     if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
         raise HonuaInvalidArgumentError("Portal URL must be an absolute http:// or https:// URL.")
     if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
@@ -107,11 +110,20 @@ def resolve_feature_service_url(url: str, *, portal_root_url: str | None = None)
         root = httpx.URL(normalize_base_url(portal_root_url))
         candidate = urljoin(str(root), under_base_path(candidate, root))
 
-    parts = urlsplit(candidate)
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        raise ValueError("Feature Service URL is malformed.") from None
     if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
         raise ValueError("Feature Service URL must be an absolute http:// or https:// URL.")
     if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
         raise ValueError("Feature Service URL must not include credentials, query parameters, or a fragment.")
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError("Feature Service URL contains an invalid port.") from None
+    if port is not None and port <= 0:
+        raise ValueError("Feature Service URL requires a valid port.")
 
     match = _FEATURE_SERVER_RE.match(parts.path.rstrip("/"))
     if match is None:

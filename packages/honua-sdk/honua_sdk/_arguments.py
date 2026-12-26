@@ -22,7 +22,7 @@ def address(name: str, value: Any, schemes: Collection[str] = ("http", "https"))
         raise HonuaInvalidArgumentError(f"`{name}` must not contain newline characters.")
     try:
         url = httpx.URL(value.strip() if isinstance(value, str) else value)
-    except (TypeError, httpx.InvalidURL):
+    except (TypeError, httpx.InvalidURL, UnicodeEncodeError):
         url = httpx.URL()
     if url.scheme not in schemes or not url.host:
         starts = " or ".join(f"{scheme}://" for scheme in schemes)

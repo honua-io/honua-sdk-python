@@ -434,7 +434,31 @@ class AsyncStacClient(_AsyncProtocol):
             yield item
 
 
+def to_pystac_item(item: Mapping[str, Any]) -> Any:
+    """Convert a STAC item mapping to a ``pystac.Item`` (requires optional ``pystac`` package)."""
+    import importlib
+
+    try:
+        pystac = importlib.import_module("pystac")
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            "Converting STAC results to pystac.Item requires the optional 'pystac' package. "
+            'Install it with: pip install pystac'
+        ) from exc
+    return pystac.Item.from_dict(dict(item))
+
+
+def to_pystac_items(page_or_items: Mapping[str, Any] | list[Mapping[str, Any]]) -> list[Any]:
+    """Convert a STAC FeatureCollection page or item list into ``pystac.Item`` instances."""
+    raw_items = page_or_items.get("features", []) if isinstance(page_or_items, Mapping) else page_or_items
+    if not isinstance(raw_items, list):
+        raise TypeError("Expected a STAC FeatureCollection mapping or a list of item mappings.")
+    return [to_pystac_item(item) for item in raw_items if isinstance(item, Mapping)]
+
+
 __all__ = [
     "AsyncStacClient",
     "StacClient",
+    "to_pystac_item",
+    "to_pystac_items",
 ]

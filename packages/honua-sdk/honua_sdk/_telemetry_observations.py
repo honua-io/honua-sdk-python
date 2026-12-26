@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ._error_receipts import _grpc_code_number, _http_failure_receipt
 from ._http import parse_retry_after
 from ._masked_printing import print_without_credentials
 from ._retry_core import _read_buffered_json_mapping, extract_geoservices_error
@@ -23,7 +24,7 @@ from ._telemetry_protocol import (
     ATTR_STATUS_CODE,
     _is_span_recording,
 )
-from .errors import HonuaGrpcError, TerminalFailureReceipt, _grpc_code_number, _http_failure_receipt
+from .errors import HonuaGrpcError, TerminalFailureReceipt
 
 _HTTP_OK_STATUS = 200
 _HTTP_ERROR_STATUS_THRESHOLD = 400

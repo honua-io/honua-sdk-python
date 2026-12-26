@@ -24,6 +24,7 @@ from ._auth_core import (
     AuthProvider,
     normalize_auth_headers,
 )
+from ._error_receipts import _http_failure_receipt
 from ._foreign_redirects import note_what_must_stay, withhold_credentials
 from ._grpc_address import grpc_addresses
 from ._json_parse_errors import JSON_PARSE_ERRORS
@@ -34,15 +35,16 @@ from .errors import (
     HonuaError,
     HonuaHttpError,
     HonuaInvalidArgumentError,
+    HonuaNotFoundError,
     HonuaRateLimitError,
     HonuaResponseError,
     HonuaTimeoutError,
     HonuaTransportError,
-    _http_failure_receipt,
 )
 
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
+_HTTP_NOT_FOUND = 404
 
 #: Holds the names of the sign-in headers that the call states itself.
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
@@ -514,6 +516,17 @@ def _dispatch_error_from_context(ctx: HttpErrorContext) -> HonuaHttpError:
     is_auth = (ctx.error_code in _GEOSERVICES_AUTH_CODES) if is_geoservices else (ctx.status_code in (401, 403))
     if is_auth:
         return HonuaAuthError(
+            ctx.status_code,
+            ctx.message,
+            body=ctx.body,
+            request_id=ctx.request_id,
+            headers=ctx.headers,
+            error_code=ctx.error_code,
+            receipt=ctx.receipt,
+        )
+    is_not_found = (ctx.error_code == _HTTP_NOT_FOUND) if is_geoservices else (ctx.status_code == _HTTP_NOT_FOUND)
+    if is_not_found:
+        return HonuaNotFoundError(
             ctx.status_code,
             ctx.message,
             body=ctx.body,

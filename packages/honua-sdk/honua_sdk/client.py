@@ -38,6 +38,7 @@ from ._grpc_pool import (
     get_or_create_grpc_pool,
     grpc_call_seconds,
     grpc_target_from_base_url,
+    import_grpc_module,
     pop_owned_grpc_pool,
     resolve_client_grpc_config,
 )
@@ -65,6 +66,7 @@ from ._query_dispatch import (
     feature_server_items_kwargs,
     merge_idempotency_into_headers,
     merge_request_headers,
+    odata_client_for,
     odata_items_kwargs,
     ogc_features_items_kwargs,
     stac_items_kwargs,
@@ -81,7 +83,6 @@ from ._stream_bounds import (
     prepare_columnar_stream,
     prepare_stream_request_kwargs,
 )
-from .errors import HonuaHttpError
 from .models import (
     ApplyEditsResult,
     DataPlaneCapabilities,
@@ -365,26 +366,12 @@ class HonuaClient(_HonuaClientState):
             HonuaHttpError: The server returned a non-404 error status.
             HonuaTransportError: The request failed at the transport layer.
         """
-        prep = _endpoints.build_capabilities_request()
-        try:
-            payload = self._request_json(
-                prep.method,
-                prep.path,
-                timeout=timeout,
-                extra_headers=extra_headers,
-            )
-        except HonuaHttpError as exc:
-            if exc.status_code != 404:
-                raise
-            _LOGGER.warning(
-                "Server lacks /api/v1/capabilities; falling back to readiness "
-                "and service catalog discovery."
-            )
-            return DataPlaneCapabilities.from_discovery(
-                readiness=self.readiness(timeout=timeout, extra_headers=extra_headers),
-                catalog=self.list_services(timeout=timeout, extra_headers=extra_headers),
-            )
-        return _endpoints.parse_capabilities(payload)
+        from .connect import _probe_capabilities_sync, _ProbeOptions
+
+        return _probe_capabilities_sync(
+            self,
+            _ProbeOptions(timeout=timeout, extra_headers=extra_headers, require_honua=False),
+        )
 
     def supports(
         self,
@@ -924,7 +911,7 @@ class HonuaClient(_HonuaClientState):
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """
-        from .grpc import HonuaGrpcClient
+        grpc_client_cls = import_grpc_module().HonuaGrpcClient
 
         overrides = {
             "target": target, "insecure": insecure, "credentials": credentials,
@@ -937,15 +924,16 @@ class HonuaClient(_HonuaClientState):
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
-            resolved_target, channel_options, HonuaGrpcClient._open_channel
+            resolved_target, channel_options, grpc_client_cls._open_channel
         )
-        return HonuaGrpcClient(
+        grpc_client: HonuaGrpcClient = grpc_client_cls(
             resolved_target,
             channel=channel,
             metadata=metadata,
             auth_provider=self._init_auth_provider,
             timeout=grpc_call_seconds(self, timeout),
         )
+        return grpc_client
 
     def query(
         self,
@@ -1167,7 +1155,7 @@ class HonuaClient(_HonuaClientState):
                 )
             return
 
-        for odata_row in self.odata().iter_features(
+        for odata_row in odata_client_for(self, query).iter_features(
             **odata_items_kwargs(
                 query, timeout=timeout, extra_headers=extra_headers
             ),

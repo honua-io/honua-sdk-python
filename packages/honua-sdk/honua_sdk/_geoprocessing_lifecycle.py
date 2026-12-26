@@ -15,6 +15,7 @@ import httpx
 from ._call_options import apply_call_options
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._default_transport import anonymous_async_transport, anonymous_transport
+from ._error_receipts import _http_failure_receipt
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
     HTTP_LIBRARY_ERRORS,
@@ -36,7 +37,7 @@ from ._stream_bounds import (
     _read_error_body,
     _read_error_body_async,
 )
-from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt, _http_failure_receipt
+from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .geoprocessing import GeoprocessingJob
@@ -407,8 +408,14 @@ NOT_STARTED_HINT = (
 )
 
 
-class GeoprocessingTimeoutError(HonuaError, TimeoutError):
+class GeoprocessingTimeoutError(HonuaTimeoutError):
     """Client-side wait expired before the server reported a terminal job state."""
+
+    job: "GeoprocessingJob"
+    job_id: str
+    timeout: float | None
+    dismiss_outcome: DismissOutcome | None
+    cancellation_requested: bool
 
     def __init__(
         self,
@@ -420,6 +427,7 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
         self.job = job
         self.job_id = job.job_id
         self.timeout = resolved.timeout
+        self.limit_seconds = resolved.timeout
         self.dismiss_outcome = dismiss_outcome
         self.cancellation_requested = resolved.dismiss_on_timeout or dismiss_outcome is not None
         detail = (

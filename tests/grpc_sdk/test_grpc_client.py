@@ -11,7 +11,11 @@ from honua_sdk import CallableAuthProvider
 from honua_sdk import HonuaGrpcError as RootHonuaGrpcError
 from honua_sdk.grpc import HonuaGrpcError as GrpcModuleHonuaGrpcError
 from honua_sdk.grpc import build_grpc_metadata
-from honua_sdk.grpc._client import HonuaGrpcAsyncClient, HonuaGrpcClient
+from honua_sdk.grpc._client import (
+    DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH,
+    HonuaGrpcAsyncClient,
+    HonuaGrpcClient,
+)
 from honua_sdk.grpc._generated.geospatial.v1 import common_pb2 as common
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as pb2
 from honua_sdk.grpc._generated.geospatial.v1 import spatial_types_pb2 as spatial
@@ -24,7 +28,10 @@ from honua_sdk.grpc._models import (
 # Construction
 
 
-_WITHOUT_PROXY = (("grpc.enable_http_proxy", 0),)
+_WITHOUT_PROXY = (
+    ("grpc.enable_http_proxy", 0),
+    ("grpc.max_receive_message_length", DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH),
+)
 
 
 class TestClientConstruction:

@@ -125,12 +125,32 @@ def _feature_row(feature: Any) -> dict[str, Any]:
     return row
 
 
+_VERIFICATION_METADATA_KEY = b"honua.verification"
+
+
+def _with_verification_metadata(table: "pa.Table", result: Any) -> "pa.Table":
+    """Attach ``ReadVerification`` fields to Arrow schema metadata when present."""
+    verification = getattr(result, "verification", None)
+    if verification is None:
+        return table
+    payload = {
+        "expected": verification.expected,
+        "received": verification.received,
+        "duplicates": verification.duplicates,
+        "changed_during_read": verification.changed_during_read,
+        "complete": verification.complete,
+    }
+    metadata = dict(table.schema.metadata or {})
+    metadata[_VERIFICATION_METADATA_KEY] = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return table.replace_schema_metadata(metadata)
+
+
 def result_to_arrow(result: Any) -> "pa.Table":
     """Convert a canonical :class:`~honua_sdk.models.Result` into a :class:`pyarrow.Table`."""
     pa = ensure_pyarrow()
     features = tuple(getattr(result, "features", ()))
     if not features:
-        return pa.table({})
+        return _with_verification_metadata(pa.table({}), result)
 
     rows = [_feature_row(feature) for feature in features]
     # PyArrow infers column names from the first record alone. Later features
@@ -146,12 +166,15 @@ def result_to_arrow(result: Any) -> "pa.Table":
     geometries = [_encode_feature_geometry(feature, system) for feature in features]
     has_geometry = any(value is not None for value, _ in geometries)
     if not has_geometry and not getattr(getattr(result, "query", None), "include_geometry", False):
-        return table
+        return _with_verification_metadata(table, result)
     used_wkb = not has_geometry or any(wkb for _, wkb in geometries)
     geom_type = pa.binary() if used_wkb else pa.string()
     geom_meta = _wkb_metadata(system.crs) if used_wkb else None
     geom_field = pa.field(_available_geometry_column(rows[0]), geom_type, metadata=geom_meta)
-    return table.append_column(geom_field, pa.array([value for value, _ in geometries], type=geom_type))
+    return _with_verification_metadata(
+        table.append_column(geom_field, pa.array([value for value, _ in geometries], type=geom_type)),
+        result,
+    )
 
 
 def _polars_storage(table: Any) -> Any:

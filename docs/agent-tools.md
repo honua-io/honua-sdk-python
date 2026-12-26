@@ -11,9 +11,9 @@ tags: [agent-tools, safety, mcp, schemas]
 safety guardrails, and a deterministic execution wrapper (`HonuaAgentToolkit`)
 for LLM and MCP hosts driving `honua-sdk` and `honua-admin`.
 
-It mirrors the safety invariants of `@honua/sdk-js/agent-tools` and
-`@honua/sdk-js/agent-safety` while keeping `honua_sdk`'s top-level namespace
-compact: import everything from `honua_sdk.agent_tools`.
+It mirrors the safety invariants of `@honua/sdk/agent-tools` while keeping
+`honua_sdk`'s top-level namespace compact: import everything from
+`honua_sdk.agent_tools`.
 
 ## Quickstart (read-only default)
 

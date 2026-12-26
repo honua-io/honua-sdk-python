@@ -317,9 +317,9 @@ at [honua.io](https://honua.io) and
 | Repo | What it is |
 |------|------------|
 | [honua-server](https://github.com/honua-io/honua-server) | Flagship multi-protocol geospatial server this SDK talks to |
-| [honua-sdk-js](https://github.com/honua-io/honua-sdk-js) | JavaScript/TypeScript SDKs + MCP server |
+| [honua-sdk-js](https://github.com/honua-io/honua-sdk-js) | JavaScript/TypeScript SDKs and agent skills (`honua-skills`) |
 | [honua-sdk-dotnet](https://github.com/honua-io/honua-sdk-dotnet) | .NET SDKs |
-| [honua-console](https://github.com/honua-io/honua-console) | Display-and-approve web console; Studio is Preview and is not part of the qualified 2026.1 scope |
+| [honua-console](https://github.com/honua-io/honua-console) | Display-and-approve web console |
 | honua-qgis-plugin | QGIS plugin (private preview; repo not yet public) |
 | [geospatial-grpc](https://github.com/honua-io/geospatial-grpc) | Vendor-neutral gRPC protocol standard; source of this repo's conformance fixtures |
 

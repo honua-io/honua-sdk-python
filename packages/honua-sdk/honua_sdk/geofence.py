@@ -312,7 +312,7 @@ class GeofenceMonitor:
             raise ValueError("timestamp must be a finite number.")
         events: list[GeofenceTransition] = []
         for zone_id, polygons in self._zones.items():
-            event = self._step_zone(entity_id, zone_id, polygons, (xy, timestamp))
+            event = self._step_zone((entity_id, zone_id), polygons, (xy, timestamp))
             if event is not None:
                 events.append(event)
         return events
@@ -333,13 +333,13 @@ class GeofenceMonitor:
 
     def _step_zone(
         self,
-        entity_id: str,
-        zone_id: str,
+        key: tuple[str, str],
         polygons: MultiPolygonRings,
         observation: tuple[tuple[float, float], float],
     ) -> GeofenceTransition | None:
+        entity_id, zone_id = key
         point, timestamp = observation
-        state = self._states.setdefault((entity_id, zone_id), _EntityZoneState())
+        state = self._states.setdefault(key, _EntityZoneState())
         inside_now = _point_in_multipolygon(point, polygons)
         if inside_now:
             state.consecutive_hits += 1

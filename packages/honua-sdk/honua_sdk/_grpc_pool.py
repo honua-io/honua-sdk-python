@@ -69,7 +69,7 @@ class GrpcChannelPool:
     def __init__(self, owner: Any) -> None:
         # Clients dropped without closing are collected automatically along with their channels.
         self._owners: weakref.WeakSet[Any] = weakref.WeakSet([owner])
-        self._channels: list[tuple[tuple[str, bool, Any, str], Any]] = []
+        self._channels: list[tuple[tuple[str, bool, Any, str, int | None], Any]] = []
         self._tracked_channels: list[Any] = []
 
     def is_owned_by(self, client: Any) -> bool:
@@ -101,13 +101,21 @@ class GrpcChannelPool:
             channel = opener(target, options)
             self._tracked_channels.append(channel)
             return channel
-        key = (target, options.insecure, options.credentials, options.transport)
-        for (cached_target, cached_insecure, cached_creds, cached_transport), channel in self._channels:
+        max_recv = getattr(options, "max_receive_message_length", None)
+        key = (target, options.insecure, options.credentials, options.transport, max_recv)
+        for (
+            cached_target,
+            cached_insecure,
+            cached_creds,
+            cached_transport,
+            cached_max_recv,
+        ), channel in self._channels:
             if (
                 cached_target == target
                 and cached_insecure is options.insecure
                 and cached_creds is options.credentials
                 and cached_transport == options.transport
+                and cached_max_recv == max_recv
             ):
                 return channel
         channel = opener(target, options)
@@ -162,23 +170,39 @@ def _resolve_transport(requested: Any, default: "GrpcTransport") -> "GrpcTranspo
     return cast("GrpcTransport", transport)
 
 
+def import_grpc_module() -> Any:
+    """Import ``honua_sdk.grpc``, raising a clear install command if ``grpcio`` is absent."""
+    try:
+        import importlib  # noqa: PLC0415
+
+        return importlib.import_module("honua_sdk.grpc")
+    except ModuleNotFoundError as exc:
+        if exc.name == "grpc" or (exc.name is not None and exc.name.startswith("grpc.")):
+            raise ImportError(
+                "The 'grpc' extra is required for gRPC calls. Install it with: pip install \"honua-sdk[grpc]\""
+            ) from exc
+        raise
+
+
 def resolve_client_grpc_config(
     config: GrpcHostConfig,
     overrides: Mapping[str, Any],
 ) -> tuple[str, list[tuple[str, str]], Any]:
     """Validate and resolve ``(target, metadata, channel_options)`` for ``client.grpc(...)``."""
-    from .grpc import build_grpc_metadata  # noqa: PLC0415
-    from .grpc._client import _ChannelOptions  # noqa: PLC0415
+    grpc_mod = import_grpc_module()
+    build_grpc_metadata = grpc_mod.build_grpc_metadata
+    from .grpc._client import DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH, _ChannelOptions  # noqa: PLC0415
 
     target = overrides.get("target")
     insecure = overrides.get("insecure")
     credentials = overrides.get("credentials")
     extra_metadata = overrides.get("extra_metadata") or {}
     raw_options = overrides.get("options") or {}
-    unexpected_options = sorted(set(raw_options) - {"interceptors", "transport"})
+    unexpected_options = sorted(set(raw_options) - {"interceptors", "transport", "max_receive_message_length"})
     if unexpected_options:
         raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
     interceptors = tuple(raw_options.get("interceptors") or ())
+    max_recv = raw_options.get("max_receive_message_length", DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH)
     explicit_target = target or config.grpc_target
     native_only = bool(interceptors) or credentials is not None or explicit_target is not None
     transport = _resolve_transport(
@@ -213,6 +237,7 @@ def resolve_client_grpc_config(
             credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
             path_prefix="" if explicit_target else _encoded_path(config.base_url),
             web_transport=config.web_transport,
+            max_receive_message_length=max_recv,
         ),
     )
 

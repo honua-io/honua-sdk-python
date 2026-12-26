@@ -10,7 +10,7 @@ import httpx
 
 from honua_sdk._geoprocessing_lifecycle import DEFAULT_MAX_ARTIFACT_BYTES
 from honua_sdk._masked_printing import print_without_credentials
-from honua_sdk.errors import HonuaError
+from honua_sdk.errors import HonuaError, HonuaTimeoutError
 
 from ._base import JsonObject
 
@@ -89,13 +89,18 @@ class PrintJobFailedError(HonuaPrintingError):
         super().__init__(f"Print job {job_status.job_id!r} ended with status {job_status.job_status!r}{detail}.")
 
 
-class PrintJobTimeoutError(HonuaPrintingError, TimeoutError):
+class PrintJobTimeoutError(HonuaPrintingError, HonuaTimeoutError):
     """Raised when polling an asynchronous print job exceeds the configured timeout."""
+
+    last_status: PrintJobStatus
+    job_id: str
+    timeout: float | None
 
     def __init__(self, last_status: PrintJobStatus, timeout: float | None) -> None:
         self.last_status = last_status
         self.job_id = last_status.job_id
         self.timeout = timeout
+        self.limit_seconds = timeout
         super().__init__(
             f"Print job {last_status.job_id!r} did not complete within {timeout}s "
             f"(last status: {last_status.job_status!r})."

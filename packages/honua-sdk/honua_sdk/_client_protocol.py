@@ -121,6 +121,7 @@ class ClientGrpcOptions(TypedDict, total=False):
     # "grpc-web" (default for an https base URL) passes CDN edges that forward over HTTP/1.1;
     # "grpc" (default for http, an explicit target, credentials or interceptors) is native HTTP/2.
     transport: Literal["grpc", "grpc-web"] | None
+    max_receive_message_length: int | None
 
 
 class StreamRequestOptions(TypedDict, total=False):

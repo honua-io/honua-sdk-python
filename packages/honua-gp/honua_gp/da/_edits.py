@@ -15,7 +15,25 @@ from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
 _MAX_EDIT_FAILURE_SUMMARY = 5
 _POINT_DIMENSIONS = 2
 _COORDINATE_TOKENS = frozenset({"SHAPE@X", "SHAPE@Y"})
+_POINT_WRITE_TOKENS = frozenset({"SHAPE@XY", "SHAPE@X", "SHAPE@Y"})
+_NON_POINT_GEOMETRY_MARKERS = ("line", "polyline", "polygon")
 _EditResponse = Mapping[str, Any] | ApplyEditsResult
+
+
+def _reject_centroid_write(columns: Sequence[str], geometry_type: str | None) -> None:
+    """Refuse writing SHAPE@XY/X/Y point centroids into a line or polygon layer."""
+
+    if not geometry_type:
+        return
+    lowered = geometry_type.lower()
+    if not any(marker in lowered for marker in _NON_POINT_GEOMETRY_MARKERS):
+        return
+    bad = sorted({col.upper() for col in columns if col.upper() in _POINT_WRITE_TOKENS})
+    if bad:
+        raise HonuaGpConfigurationError(
+            f"Cannot write centroid token(s) {', '.join(bad)} to {geometry_type} layer; "
+            "use SHAPE@ or SHAPE@JSON to preserve full geometry."
+        )
 
 
 def _point(value: Any) -> dict[str, float]:

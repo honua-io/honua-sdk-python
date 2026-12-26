@@ -107,7 +107,7 @@ async def test_capabilities_falls_back_to_readiness_and_catalog_for_older_server
 
     async def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
-        if request.url.path == "/api/v1/capabilities":
+        if request.url.path in {"/api/v1/capabilities", "/api/v1/capabilities/manifest", "/ogc/features"}:
             return httpx.Response(404, json={"error": {"message": "not found"}})
         if request.url.path == "/healthz/ready":
             return httpx.Response(200, json={"serverVersion": "2026.3.0"})
@@ -119,7 +119,13 @@ async def test_capabilities_falls_back_to_readiness_and_catalog_for_older_server
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
         capabilities = await client.capabilities()
 
-    assert seen == ["/api/v1/capabilities", "/healthz/ready", "/rest/services"]
+    assert seen == [
+        "/api/v1/capabilities",
+        "/api/v1/capabilities/manifest",
+        "/healthz/ready",
+        "/rest/services",
+        "/ogc/features",
+    ]
     assert capabilities.supports("geoservices") is True
     assert capabilities.supports("feature-server") is True
 

@@ -8360,13 +8360,17 @@
         "HonuaClient",
         "HonuaError",
         "HonuaGeocodingClient",
+        "HonuaGrpcAuthError",
         "HonuaGrpcError",
+        "HonuaGrpcNotFoundError",
+        "HonuaGrpcRateLimitError",
         "HonuaGrpcTimeoutError",
         "HonuaGrpcTransportError",
         "HonuaHttpError",
         "HonuaIncompleteResultError",
         "HonuaInvalidArgumentError",
         "HonuaInvalidFeatureError",
+        "HonuaNotFoundError",
         "HonuaRasterBudgetError",
         "HonuaRasterConcurrencyError",
         "HonuaRateLimitError",
@@ -9623,9 +9627,17 @@
               "kind": "classmethod",
               "signature": "(cls, *, readiness: 'Mapping[str, Any]', catalog: 'Mapping[str, Any]') -> \"'DataPlaneCapabilities'\""
             },
+            "from_manifest": {
+              "kind": "classmethod",
+              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'DataPlaneCapabilities'\""
+            },
             "supports": {
               "kind": "method",
               "signature": "(self, capability: 'str') -> 'bool'"
+            },
+            "with_ogc_landing": {
+              "kind": "method",
+              "signature": "(self, ogc_landing: 'Mapping[str, Any] | None') -> \"'DataPlaneCapabilities'\""
             }
           },
           "module": "honua_sdk.models",
@@ -10736,11 +10748,29 @@
           "qualname": "HonuaGeocodingClient",
           "signature": "(base_url: 'str', *, locator_name: 'str' = 'World', timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
         },
+        "HonuaGrpcAuthError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcAuthError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
+        },
         "HonuaGrpcError": {
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaGrpcError",
           "signature": "(code: 'Any', message: 'str', details: 'Any' = None, *, initial_metadata: 'Mapping[str, Any] | None' = None, trailing_metadata: 'Mapping[str, Any] | None' = None) -> 'None'"
+        },
+        "HonuaGrpcNotFoundError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcNotFoundError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
+        },
+        "HonuaGrpcRateLimitError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcRateLimitError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
         },
         "HonuaGrpcTimeoutError": {
           "kind": "class",
@@ -10775,6 +10805,12 @@
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaInvalidFeatureError"
+        },
+        "HonuaNotFoundError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaNotFoundError",
+          "signature": "(status_code: 'int', message: 'str', *, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, error_code: 'int | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> 'None'"
         },
         "HonuaRasterBudgetError": {
           "kind": "class",
@@ -11960,7 +11996,7 @@
           "kind": "function",
           "module": "honua_sdk.connect",
           "qualname": "async_connect",
-          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'_AsyncConnectHandle'\""
+          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"_DualAsyncHandle['_AsyncHonuaClient']\""
         },
         "capability_set": {
           "kind": "function",
@@ -12026,13 +12062,11 @@
     },
     "honua_sdk.agent_tools": {
       "exports": [
-        "AdminToolFilter",
         "AgentSafetyPolicy",
         "AgentSafetyViolation",
         "CORE_TOOL_SPECS",
         "ConfirmationCallback",
         "ConfirmationRequest",
-        "DEFAULT_ADMIN_TOOL_PREFIX",
         "DEFAULT_MAX_FEATURES",
         "DEFAULT_MAX_RESPONSE_BYTES",
         "DnsResolver",
@@ -12045,8 +12079,6 @@
         "ToolResult",
         "ToolSpec",
         "ToolkitOptions",
-        "admin_tool_name",
-        "build_admin_raw_tool_schemas",
         "default_tool_registry",
         "measure_json_bytes",
         "redact_text",
@@ -12054,34 +12086,6 @@
         "serialize_error"
       ],
       "symbols": {
-        "AdminToolFilter": {
-          "fields": [
-            {
-              "annotation": "frozenset[str] | None",
-              "default": "None",
-              "name": "tags"
-            },
-            {
-              "annotation": "frozenset[str] | None",
-              "default": "None",
-              "name": "operation_ids"
-            },
-            {
-              "annotation": "bool",
-              "default": "False",
-              "name": "include_mutating"
-            },
-            {
-              "annotation": "str",
-              "default": "'honua_admin_'",
-              "name": "tool_prefix"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "AdminToolFilter",
-          "signature": "(tags: 'frozenset[str] | None' = None, operation_ids: 'frozenset[str] | None' = None, include_mutating: 'bool' = False, tool_prefix: 'str' = 'honua_admin_') -> None"
-        },
         "AgentSafetyPolicy": {
           "fields": [
             {
@@ -12203,11 +12207,6 @@
           "module": "honua_sdk.agent_tools._safety",
           "qualname": "ConfirmationRequest",
           "signature": "(tool_name: 'str', effect: 'ToolEffect', arguments: 'Mapping[str, Any]', confirmation_token: 'str | None' = None) -> None"
-        },
-        "DEFAULT_ADMIN_TOOL_PREFIX": {
-          "kind": "constant",
-          "type": "str",
-          "value": "'honua_admin_'"
         },
         "DEFAULT_MAX_FEATURES": {
           "kind": "constant",
@@ -12530,34 +12529,12 @@
               "annotation": "ToolRegistry | None",
               "default": "None",
               "name": "registry"
-            },
-            {
-              "annotation": "Any | None",
-              "default": "None",
-              "name": "admin_client"
-            },
-            {
-              "annotation": "AdminToolFilter | None",
-              "default": "None",
-              "name": "admin_filter"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.agent_tools._executor",
           "qualname": "ToolkitOptions",
-          "signature": "(policy: 'AgentSafetyPolicy' = <factory>, registry: 'ToolRegistry | None' = None, admin_client: 'Any | None' = None, admin_filter: 'AdminToolFilter | None' = None) -> None"
-        },
-        "admin_tool_name": {
-          "kind": "function",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "admin_tool_name",
-          "signature": "(operation_id: 'str', prefix: 'str' = 'honua_admin_') -> 'str'"
-        },
-        "build_admin_raw_tool_schemas": {
-          "kind": "function",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "build_admin_raw_tool_schemas",
-          "signature": "(tool_filter: 'AdminToolFilter | None' = None) -> 'tuple[ToolSpec, ...]'"
+          "signature": "(policy: 'AgentSafetyPolicy' = <factory>, registry: 'ToolRegistry | None' = None) -> None"
         },
         "default_tool_registry": {
           "kind": "function",
@@ -19109,6 +19086,10 @@
               "kind": "method",
               "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
             },
+            "entity_set": {
+              "kind": "method",
+              "signature": "(self, name: 'str') -> 'AsyncODataClient'"
+            },
             "feature": {
               "async": true,
               "kind": "method",
@@ -23623,6 +23604,10 @@
             "delete_entity": {
               "kind": "method",
               "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
+            },
+            "entity_set": {
+              "kind": "method",
+              "signature": "(self, name: 'str') -> 'ODataClient'"
             },
             "feature": {
               "kind": "method",

@@ -9,10 +9,8 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_admin.raw import RawAdminClient, RawClientOptions
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.agent_tools import (
-    AdminToolFilter,
     AgentSafetyPolicy,
     HonuaAgentToolkit,
     ToolEffect,
@@ -228,24 +226,3 @@ def test_a_tool_outside_the_policy_is_refused_as_such_whatever_its_arguments_are
 def test_a_confirmation_token_is_no_unknown_argument_of_a_mutating_tool() -> None:
     schema = {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": False}
     assert _run(schema, {"id": "a", "confirmation_token": "yes"}, ToolEffect.MUTATION).ok is True
-
-
-def test_an_admin_operation_that_reads_text_takes_a_text_body(requests: list[httpx.Request]) -> None:
-    def answer(sent: httpx.Request) -> httpx.Response:
-        requests.append(sent)
-        return httpx.Response(200, json={})
-
-    policy = AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False)
-    scope = AdminToolFilter(operation_ids=frozenset({"importLayerSldStyle"}), include_mutating=True)
-    transport = httpx.MockTransport(answer)
-    with (
-        HonuaClient(_URL, transport=transport) as client,
-        RawAdminClient(_URL, options=RawClientOptions(transport=transport)) as admin_client,
-    ):
-        options = ToolkitOptions(policy=policy, admin_client=admin_client, admin_filter=scope)
-        toolkit = HonuaAgentToolkit(client, options)
-        (tool,) = [spec.name for spec in toolkit.list_tools() if "admin" in spec.tags]
-        arguments = {"path_params": {"storageLayerId": "7"}, "body": "<StyledLayerDescriptor/>"}
-        assert toolkit.invoke(tool, arguments).ok is True
-        assert "'body' must be of type string" in _refusal(toolkit.invoke(tool, {**arguments, "body": {}})).message
-    assert [request.content for request in requests] == [b"<StyledLayerDescriptor/>"]

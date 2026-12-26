@@ -198,6 +198,14 @@ def odata_pages_kwargs(
     }
 
 
+def odata_client_for(client: Any, query: FeatureQuery) -> Any:
+    """Return an OData client scoped to ``query.source`` when it names an entity set."""
+    odata = client.odata()
+    if odata_layer_id(query) is None and query.source and query.source != "Features":
+        return odata.entity_set(query.source)
+    return odata
+
+
 def odata_items_kwargs(
     query: FeatureQuery,
     *,
@@ -252,7 +260,7 @@ class QueryPages:
             return client.stac().item_pages(
                 query.source, **stac_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
             )
-        return client.odata().features_pages(
+        return odata_client_for(client, query).features_pages(
             **odata_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
         )
 
@@ -355,6 +363,7 @@ __all__ = [
     "feature_server_pages_kwargs",
     "merge_idempotency_into_headers",
     "merge_request_headers",
+    "odata_client_for",
     "odata_items_kwargs",
     "odata_pages_kwargs",
     "ogc_features_items_kwargs",

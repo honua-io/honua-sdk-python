@@ -252,8 +252,7 @@ def _capability_names(value: Any) -> set[str]:
 
 def _capability_enabled(value: Any) -> bool:
     if isinstance(value, Mapping):
-        enabled = value.get("enabled", True)
-        return bool(enabled)
+        return all(bool(value.get(state, True)) for state in ("supported", "enabled", "available"))
     return bool(value)
 
 

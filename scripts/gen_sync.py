@@ -249,6 +249,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\b_async_page_walker\b", "_page_walker"),
     _rule(r"\b(walk_\w+)_async\b", r"\1"),
     _rule(r"\b_read_mcp_payload_async\b", "_read_mcp_payload_sync"),
+    _rule(r"\b_probe_capabilities_async\b", "_probe_capabilities_sync"),
     _rule(r"\b_resolve_async_auth_headers\b", "_resolve_sync_auth_headers"),
     _rule(r"\b_subclients_catalog_async\b", "_subclients_catalog_sync"),
     _rule(r"\b_subclients_ops_async\b", "_subclients_ops_sync"),

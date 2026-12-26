@@ -15,7 +15,14 @@ from honua_sdk._http import (
     validate_auth_configuration,
 )
 from honua_sdk.auth import AuthProvider, normalize_auth_headers
-from honua_sdk.errors import HonuaGrpcError, HonuaGrpcTimeoutError, HonuaGrpcTransportError
+from honua_sdk.errors import (
+    HonuaGrpcAuthError,
+    HonuaGrpcError,
+    HonuaGrpcNotFoundError,
+    HonuaGrpcRateLimitError,
+    HonuaGrpcTimeoutError,
+    HonuaGrpcTransportError,
+)
 from honua_sdk.telemetry import get_telemetry
 
 from . import _models as models
@@ -46,7 +53,14 @@ def _rpc_metadata(error: grpc.RpcError, attribute: str) -> dict[str, list[object
     return copied
 
 
-_ERRORS_WITHOUT_REPLY = {
+#: Default maximum inbound gRPC message size (64 MiB), replacing grpcio's 4 MiB cap.
+DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH = 64 * 1024 * 1024
+
+_ERRORS_BY_STATUS: dict[grpc.StatusCode, type[HonuaGrpcError]] = {
+    grpc.StatusCode.UNAUTHENTICATED: HonuaGrpcAuthError,
+    grpc.StatusCode.PERMISSION_DENIED: HonuaGrpcAuthError,
+    grpc.StatusCode.NOT_FOUND: HonuaGrpcNotFoundError,
+    grpc.StatusCode.RESOURCE_EXHAUSTED: HonuaGrpcRateLimitError,
     grpc.StatusCode.UNAVAILABLE: HonuaGrpcTransportError,
     grpc.StatusCode.DEADLINE_EXCEEDED: HonuaGrpcTimeoutError,
 }
@@ -61,7 +75,7 @@ _ENDED_WITHOUT_STATUS = re.compile(
 def _grpc_error(error: grpc.RpcError) -> HonuaGrpcError:
     message = error.details() or str(error)
     code = grpc.StatusCode.UNAVAILABLE if _ENDED_WITHOUT_STATUS.fullmatch(message) else error.code()
-    error_type = _ERRORS_WITHOUT_REPLY.get(code, HonuaGrpcError)
+    error_type = _ERRORS_BY_STATUS.get(code, HonuaGrpcError)
     return error_type(
         code, message,
         initial_metadata=_rpc_metadata(error, "initial_metadata"),
@@ -131,11 +145,12 @@ def _merge_provider_metadata(
 
 
 class GrpcAuthOptions(TypedDict, total=False):
-    """Optional shorthand authentication and interceptor kwargs accepted by gRPC clients."""
+    """Optional shorthand authentication, interceptor, and limit kwargs accepted by gRPC clients."""
 
     api_key: str | None
     bearer_token: str | None
     interceptors: Sequence[Any] | None
+    max_receive_message_length: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +163,38 @@ class _ChannelOptions:
     path_prefix: str = ""
     #: Connections that a gRPC-Web channel shares instead of opening its own.
     web_transport: Any = None
+    max_receive_message_length: int | None = DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH
+
+
+def _validate_native_target(target: str) -> None:
+    stripped = target.strip()
+    if not stripped:
+        raise ValueError("gRPC target must be a non-empty host:port address.")
+    if "://" in stripped and not stripped.startswith("dns://"):
+        raise ValueError(
+            f"Native gRPC target {target!r} must be a host:port address without a URL scheme or path; "
+            "use transport='grpc-web' for HTTP URLs."
+        )
+    if "/" in stripped and not stripped.startswith("dns://"):
+        raise ValueError(
+            f"Native gRPC target {target!r} must not contain a path; pass host:port "
+            "or use transport='grpc-web' for path-prefixed endpoints."
+        )
+
+
+def _receive_message_limit_arg(options: _ChannelOptions) -> tuple[str, int]:
+    limit = -1 if options.max_receive_message_length is None else options.max_receive_message_length
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit == 0 or limit < -1:
+        raise ValueError("max_receive_message_length must be a positive integer or None (unlimited).")
+    return ("grpc.max_receive_message_length", limit)
+
+
+def _plaintext_channel_args(target: str, options: _ChannelOptions) -> tuple[tuple[str, str | int], ...]:
+    return (*proxy_channel_options(target, plaintext=True), _receive_message_limit_arg(options))
+
+
+def _tls_channel_args(target: str, options: _ChannelOptions) -> tuple[tuple[str, str | int], ...]:
+    return (*proxy_channel_options(target, plaintext=False), _receive_message_limit_arg(options))
 
 
 def _resolve_initial_metadata(
@@ -155,7 +202,7 @@ def _resolve_initial_metadata(
     auth_provider: AuthProvider | None,
     auth_options: GrpcAuthOptions,
 ) -> list[tuple[str, str]]:
-    unexpected = sorted(set(auth_options) - {"api_key", "bearer_token", "interceptors"})
+    unexpected = sorted(set(auth_options) - {"api_key", "bearer_token", "interceptors", "max_receive_message_length"})
     if unexpected:
         raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     api_key = auth_options.get("api_key")
@@ -212,6 +259,9 @@ class _BaseGrpcClient:
                     insecure=config["insecure"],
                     compression=config["compression"],
                     interceptors=interceptors,
+                    max_receive_message_length=config["auth_options"].get(
+                        "max_receive_message_length", DEFAULT_MAX_RECEIVE_MESSAGE_LENGTH
+                    ),
                 ),
             )
             stub_channel = self._channel
@@ -253,12 +303,16 @@ class HonuaGrpcClient(_BaseGrpcClient):
             channel = GrpcWebChannel(_grpc_web_base_url(target, options), transport=options.web_transport)
             channel.allow_insecure_http = options.insecure
             return channel
+        _validate_native_target(target)
         creds = _resolve_channel_credentials(options)
-        proxy = proxy_channel_options(target, plaintext=creds is None)
         raw_channel = (
-            grpc.insecure_channel(target, options=proxy, compression=options.compression)
+            grpc.insecure_channel(
+                target, options=_plaintext_channel_args(target, options), compression=options.compression
+            )
             if creds is None
-            else grpc.secure_channel(target, creds, options=proxy, compression=options.compression)
+            else grpc.secure_channel(
+                target, creds, options=_tls_channel_args(target, options), compression=options.compression
+            )
         )
         if options.interceptors:
             return grpc.intercept_channel(raw_channel, *options.interceptors)
@@ -388,8 +442,12 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
             channel = AsyncGrpcWebChannel(_grpc_web_base_url(target, options), transport=options.web_transport)
             channel.allow_insecure_http = options.insecure
             return channel
+        _validate_native_target(target)
         creds = _resolve_channel_credentials(options)
-        extra_kwargs: dict[str, Any] = {"options": proxy_channel_options(target, plaintext=creds is None)}
+        channel_args = (
+            _plaintext_channel_args(target, options) if creds is None else _tls_channel_args(target, options)
+        )
+        extra_kwargs: dict[str, Any] = {"options": channel_args}
         if options.interceptors:
             extra_kwargs["interceptors"] = list(options.interceptors)
         if creds is None:

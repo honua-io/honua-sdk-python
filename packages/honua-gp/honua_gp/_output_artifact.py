@@ -155,10 +155,18 @@ def read_output_artifact(
             f"its {output_id} output declares featureCount={declared} but carries {len(features)} features",
             compat_anchor,
         )
+    first_props = features[0].get("properties") if features and isinstance(features[0], Mapping) else None
     srid = next(
         (
             value
-            for value in (declared_srid(collection), collection.get("srid"), collection.get("inputSrid"))
+            for value in (
+                declared_srid(collection),
+                collection.get("targetSrid"),
+                collection.get("outputSrid"),
+                collection.get("srid"),
+                collection.get("inputSrid"),
+                declared_srid(features[0]) if isinstance(first_props, Mapping) else None,
+            )
             if isinstance(value, int) and not isinstance(value, bool) and value > 0
         ),
         None,

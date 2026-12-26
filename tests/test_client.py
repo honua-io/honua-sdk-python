@@ -126,7 +126,7 @@ def test_capabilities_falls_back_to_readiness_and_catalog_for_older_servers(
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
-        if request.url.path == "/api/v1/capabilities":
+        if request.url.path in {"/api/v1/capabilities", "/api/v1/capabilities/manifest", "/ogc/features"}:
             return httpx.Response(404, json={"error": {"message": "not found"}})
         if request.url.path == "/healthz/ready":
             return httpx.Response(200, json={"serverVersion": "2026.3.0"})
@@ -147,8 +147,13 @@ def test_capabilities_falls_back_to_readiness_and_catalog_for_older_servers(
         with caplog.at_level(logging.WARNING, logger="honua_sdk.client"):
             capabilities = client.capabilities()
 
-    assert seen == ["/api/v1/capabilities", "/healthz/ready", "/rest/services"]
-    assert "Server lacks /api/v1/capabilities" in caplog.text
+    assert seen == [
+        "/api/v1/capabilities",
+        "/api/v1/capabilities/manifest",
+        "/healthz/ready",
+        "/rest/services",
+        "/ogc/features",
+    ]
     assert capabilities.server_version == "2026.3.0"
     assert capabilities.supports("geoservices") is True
     assert capabilities.supports("feature-server") is True

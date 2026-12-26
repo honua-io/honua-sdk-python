@@ -15,13 +15,6 @@ from honua_sdk.client import HonuaClient
 from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError
 
-from ._admin_bridge import (
-    AdminToolFilter,
-    build_admin_operation_map,
-    build_admin_raw_tool_schemas,
-    invoke_admin_operation_async,
-    invoke_admin_operation_sync,
-)
 from ._arguments import authorize_call
 from ._job_tools import check_job, execute_process, list_processes
 from ._safety import (
@@ -29,7 +22,6 @@ from ._safety import (
     AgentSafetyViolation,
     SafetyViolationCode,
     SafetyViolationInfo,
-    ToolEffect,
 )
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
@@ -185,34 +177,19 @@ _NEEDED_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
 }
 
 
-_APPLIED_CHANGE: Mapping[str, Any] = {
-    "detail": "The change was applied. The server's reply is over the size limit of this tool, so it is left out.",
-    "next_step": "Do not repeat the call. Read the changed resource to see its new state.",
-}
-
-
 @dataclass(frozen=True, slots=True)
 class ToolkitOptions:
     """Configuration options for :class:`HonuaAgentToolkit`."""
 
     policy: AgentSafetyPolicy = field(default_factory=AgentSafetyPolicy)
     registry: ToolRegistry | None = None
-    admin_client: Any | None = None
-    admin_filter: AdminToolFilter | None = None
 
 
 def _client_follows_redirects(target_client: Any) -> bool:
-    candidates = [target_client]
-    inner = getattr(target_client, "_admin", None)
-    if inner is not None:
-        candidates.append(inner)
-    for candidate in candidates:
-        if bool(getattr(candidate, "_init_follow_redirects", False)):
-            return True
-        http_client = getattr(candidate, "_client", None)
-        if bool(getattr(http_client, "follow_redirects", False)):
-            return True
-    return False
+    if bool(getattr(target_client, "_init_follow_redirects", False)):
+        return True
+    http_client = getattr(target_client, "_client", None)
+    return bool(getattr(http_client, "follow_redirects", False))
 
 
 class HonuaAgentToolkit:
@@ -226,14 +203,8 @@ class HonuaAgentToolkit:
         opts = options or ToolkitOptions()
         self._client = client
         self._policy = opts.policy
-        self._admin_client = opts.admin_client
         self._origin_policies: tuple[AgentSafetyPolicy, ...] = (opts.policy,)
         self._registry = opts.registry if opts.registry is not None else default_tool_registry()
-        self._admin_ops: dict[str, str] = {}
-        if opts.admin_client is not None or opts.admin_filter is not None:
-            criteria = opts.admin_filter or AdminToolFilter(include_mutating=opts.policy.allow_mutations)
-            self._registry = ToolRegistry((*self._registry.list_tools(), *build_admin_raw_tool_schemas(criteria)))
-            self._admin_ops = build_admin_operation_map(criteria)
 
     @property
     def policy(self) -> AgentSafetyPolicy:
@@ -262,8 +233,6 @@ class HonuaAgentToolkit:
         return [spec.to_mcp() for spec in self.list_tools()]
 
     def _can_run(self, tool_name: str) -> bool:
-        if tool_name in self._admin_ops:
-            return self._admin_client is not None
         discovered = self._client.discovered_capabilities
         reported = discovered.features if discovered is not None else {}
         needed = _NEEDED_CAPABILITIES.get(tool_name, ())
@@ -295,42 +264,21 @@ class HonuaAgentToolkit:
     def _prepare_call(self, tool_name: str, arguments: Mapping[str, Any] | None) -> _PreparedCall:
         spec = self._registry.get(tool_name)
         args_mapping: Mapping[str, Any] = {} if arguments is None else arguments
-        target_client = (
-            self._admin_client
-            if tool_name in self._admin_ops and self._admin_client is not None
-            else self._client
-        )
-        if _client_follows_redirects(target_client):
+        if _client_follows_redirects(self._client):
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
                     code=SafetyViolationCode.SSRF_BLOCKED,
                     tool_name=tool_name,
                     message="Agent tool execution requires follow_redirects=False on the underlying HTTP client.",
                     guidance=(
-                        "Configure HonuaClient or RawAdminClient with follow_redirects=False "
+                        "Configure HonuaClient with follow_redirects=False "
                         "to prevent redirect-based SSRF."
                     ),
                 )
             )
         for policy in self._origin_policies:
-            policy.validate_origin(self._target_origin_url(tool_name), tool_name)
+            policy.validate_origin(str(self._client.base_url), tool_name)
         return _PreparedCall(tool_name, authorize_call(self._policy, spec, args_mapping), args_mapping)
-
-    def _target_origin_url(self, tool_name: str) -> str:
-        if tool_name not in self._admin_ops or self._admin_client is None:
-            return str(self._client.base_url)
-        inner = getattr(self._admin_client, "_admin", None)
-        base_url = getattr(inner, "_base_url", None) or getattr(self._admin_client, "_base_url", None)
-        if base_url is None:
-            raise AgentSafetyViolation(
-                SafetyViolationInfo(
-                    code=SafetyViolationCode.ORIGIN_NOT_ALLOWED,
-                    tool_name=tool_name,
-                    message="Unable to determine target origin from configured admin_client.",
-                    guidance="Use RawAdminClient or AsyncRawAdminClient bound to an explicit https:// base URL.",
-                )
-            )
-        return str(base_url)
 
     def _finalize_success(self, tool_name: str, outcome: DispatchOutcome) -> ToolResult:
         sanitized, masked_fields = redact_document_around_features(outcome.data)
@@ -349,17 +297,7 @@ class HonuaAgentToolkit:
             metadata["redacted_fields"] = list(masked_fields)
         return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata=metadata)
 
-    def _admin_outcome(self, tool_name: str, data: Any) -> DispatchOutcome:
-        spec = self._registry.get(tool_name)
-        has_taken_effect = spec.mutating or spec.effect is not ToolEffect.READ
-        return DispatchOutcome(data=data, without_result=_APPLIED_CHANGE if has_taken_effect else None)
-
     def _dispatch_sync(self, call: _PreparedCall) -> DispatchOutcome:
-        if call.tool_name in self._admin_ops:
-            if self._admin_client is None:
-                raise ValueError("Admin tool requires ToolkitOptions(admin_client=...) to execute.")
-            data = invoke_admin_operation_sync(self._admin_client, self._admin_ops[call.tool_name], call.arguments)
-            return self._admin_outcome(call.tool_name, data)
         if not isinstance(self._client, HonuaClient):
             raise TypeError("invoke() requires a synchronous HonuaClient; use ainvoke() for AsyncHonuaClient.")
         handler = _CORE_HANDLERS.get(call.tool_name)
@@ -369,13 +307,6 @@ class HonuaAgentToolkit:
         return _drive_sync(handler(ctx, call.arguments), ctx.closers)
 
     async def _dispatch_async(self, call: _PreparedCall) -> DispatchOutcome:
-        if call.tool_name in self._admin_ops:
-            if self._admin_client is None:
-                raise ValueError("Admin tool requires ToolkitOptions(admin_client=...) to execute.")
-            data = await invoke_admin_operation_async(
-                self._admin_client, self._admin_ops[call.tool_name], call.arguments
-            )
-            return self._admin_outcome(call.tool_name, data)
         if not isinstance(self._client, AsyncHonuaClient):
             raise TypeError("ainvoke() requires an AsyncHonuaClient; use invoke() for HonuaClient.")
         handler = _CORE_HANDLERS.get(call.tool_name)

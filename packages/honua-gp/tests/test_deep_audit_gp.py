@@ -6,7 +6,6 @@ import json
 import math
 from typing import Any
 
-import numpy as np
 import pytest
 from honua_gp._audit import _audited_leaf
 from honua_gp._errors import HonuaGpConfigurationError
@@ -20,6 +19,7 @@ from honua_gp._process_jobs import submit_and_wait
 
 @pytest.mark.parametrize("big_val", [2**63, -(2**63) - 1, 10**25])
 def test_infer_value_column_spec_falls_back_to_object_on_int64_overflow(big_val: int) -> None:
+    np = pytest.importorskip("numpy")
     dtype, values = _infer_value_column_spec([big_val, 1], None)
     assert dtype == "O"
     arr = np.array([(v,) for v in values], dtype=[("x", dtype)])

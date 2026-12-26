@@ -9136,6 +9136,11 @@
               "kind": "method",
               "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'tuple[QueryFeature, ...]'"
             },
+            "save_edits": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, original: \"'gpd.GeoDataFrame'\", edited: \"'gpd.GeoDataFrame'\", **options: 'Any') -> 'tuple[ApplyEditsResult, ...]'"
+            },
             "schema": {
               "async": true,
               "kind": "method",
@@ -11740,6 +11745,10 @@
             "query_all": {
               "kind": "method",
               "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'tuple[QueryFeature, ...]'"
+            },
+            "save_edits": {
+              "kind": "method",
+              "signature": "(self, original: \"'gpd.GeoDataFrame'\", edited: \"'gpd.GeoDataFrame'\", **options: 'Any') -> 'tuple[ApplyEditsResult, ...]'"
             },
             "schema": {
               "kind": "method",

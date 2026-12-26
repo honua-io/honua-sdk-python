@@ -79,6 +79,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import __version__
+from ._source_verify import normalize_bbox_argv, parse_bbox_arg
 from .client import HonuaClient
 from .diagnostics import (
     DIAGNOSTIC_SCHEMA_SHA256,
@@ -190,6 +191,11 @@ def _cmd_layers(args: argparse.Namespace, out: Any) -> int:
 
 def _cmd_query(args: argparse.Namespace, out: Any) -> int:
     extra_params: dict[str, Any] = {}
+    if args.bbox is not None:
+        extra_params["geometry"] = parse_bbox_arg(str(args.bbox))
+        extra_params["geometryType"] = "esriGeometryEnvelope"
+        extra_params["inSR"] = 4326
+        extra_params["spatialRel"] = "esriSpatialRelIntersects"
     if args.count:
         extra_params["returnCountOnly"] = "true"
     else:
@@ -518,6 +524,11 @@ def _add_query_parser(subparsers: Any) -> None:
     query.add_argument("--where", default="1=1", help="GeoServices WHERE clause (default: 1=1).")
     query.add_argument("--out-fields", default="*", help="Comma-separated fields to return (default: *).")
     query.add_argument("--order-by", default=None, help="orderByFields, e.g. 'name ASC'.")
+    query.add_argument(
+        "--bbox",
+        default=None,
+        help="Optional WGS 84 bounding box 'MINX,MINY,MAXX,MAXY'.",
+    )
     query.add_argument("--limit", type=int, default=None, help="Maximum features in the page (resultRecordCount).")
     query.add_argument("--offset", type=int, default=None, help="Features to skip (resultOffset).")
     query.add_argument("--format", choices=("geojson", "json"), default="geojson", help="Response format.")
@@ -793,7 +804,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     routed = _route_outside_parser(forwarded, parser)
     if routed is not None:
         return routed
-    args = parser.parse_args(forwarded)
+    args = parser.parse_args(normalize_bbox_argv(forwarded))
     func = getattr(args, "func", None)
     if func is None:
         parser.print_help()

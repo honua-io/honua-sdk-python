@@ -188,6 +188,17 @@ class DegradedReason:
         object.__setattr__(self, "protocol", normalize_protocol(self.protocol))
 
 
+@dataclass(frozen=True, slots=True)
+class ReadVerification:
+    """Completeness record produced when reading a layer with ``verify=True``."""
+
+    expected: int
+    received: int
+    duplicates: int
+    changed_during_read: bool
+    complete: bool
+
+
 @dataclass(frozen=True)
 class Result(Generic[T]):
     """Collected result returned by the canonical Source/Query API.
@@ -227,6 +238,7 @@ class Result(Generic[T]):
     query: Query | None = None
     raw: Mapping[str, Any] = field(default_factory=dict)
     raw_legacy: "FeatureQueryResult | None" = None
+    verification: ReadVerification | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "features", tuple(self.features))

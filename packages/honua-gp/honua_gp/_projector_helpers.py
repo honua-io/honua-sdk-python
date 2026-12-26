@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
 from ._layer_fields import LayerField, fields_of_schema
 from ._resolve import locate_layer, resolve
 from ._session import HonuaSession
+
+
+@dataclass(frozen=True)
+class TokenRule:
+    """Allowed token values and refusal reason for ``reject_token``."""
+
+    allowed: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class FlagRule:
+    """Default polarity, symbolic tokens, and refusal reason for ``reject_flag``."""
+
+    default_kind: str
+    true_token: str
+    false_token: str
+    reason: str
 
 HONUA_LAYER_URI_RE = re.compile(r"^honua://services/(?P<service>[^/]+)/(?P<layer>\d+)$")
 
@@ -94,33 +113,33 @@ def reject_if_set(label: str, value: Any, *, reason: str) -> None:
     raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
 
 
-def reject_token(label: str, value: Any, *, spec: tuple[tuple[str, ...], str]) -> None:
+def reject_token(label: str, value: Any, *, rule: TokenRule) -> None:
     """Reject a string token parameter unless it matches one of the allowed default tokens."""
 
-    allowed, reason = spec
     if value is None:
         return
-    if isinstance(value, str) and value.strip().upper() in allowed:
+    if isinstance(value, str) and value.strip().upper() in rule.allowed:
         return
-    raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
+    raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {rule.reason}")
 
 
-def reject_flag(label: str, value: Any, *, expected: tuple[str, str, str, str]) -> None:
+def reject_flag(label: str, value: Any, *, rule: FlagRule) -> None:
     """Reject a boolean or symbolic flag unless it matches the shim's modelled default."""
 
-    default_kind, true_token, false_token, reason = expected
     if value is None:
         return
-    default_bool = default_kind == "true"
+    default_bool = rule.default_kind == "true"
     if isinstance(value, bool):
         is_default = value is default_bool
     elif isinstance(value, str):
         token = value.strip().upper()
-        is_default = (token == true_token and default_bool) or (token == false_token and not default_bool)
+        is_default = (token == rule.true_token and default_bool) or (
+            token == rule.false_token and not default_bool
+        )
     else:
         is_default = False
     if not is_default:
-        raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
+        raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {rule.reason}")
 
 
 def bind_named_args(
@@ -147,6 +166,8 @@ def bind_named_args(
 
 __all__ = [
     "HONUA_LAYER_URI_RE",
+    "FlagRule",
+    "TokenRule",
     "bind_named_args",
     "combine_where",
     "layer_fields",

@@ -23,9 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from honua_sdk.errors import HonuaError
-
-from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
+from ._errors import BACKEND_ERRORS, HonuaGpConfigurationError, HonuaGpResolveError
 from ._output_artifact import OUTPUT_SOURCE_PREFIX
 from ._session import HonuaSession, LayerAlias, ServiceLayers, connected_address, get_session, server_key
 
@@ -245,7 +243,6 @@ _WORKSPACE_URI_PREFIX = "honua://services/"
 _LAYER_URI_RE = re.compile(r"honua://services/(?P<service>[^/]+)/(?P<layer>[0-9]+)/?")
 _SERVICE_LAYER_PATH_RE = re.compile(r"(?P<service>[^/]+)/(?P<layer>[0-9]+)")
 _LAYER_ID_RE = re.compile(r"[0-9]+")
-_BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError)
 
 
 @dataclass(frozen=True)
@@ -263,7 +260,7 @@ class LayerLocator:
 def _service_layers(name: str, service_id: str, *, session: HonuaSession) -> ServiceLayers:
     try:
         layers = session.service_layers(service_id)
-    except _BACKEND_ERRORS as exc:
+    except BACKEND_ERRORS as exc:
         raise HonuaGpResolveError(
             name,
             hint=f"Could not read the layer list of service {service_id!r} to confirm {name!r}: {exc}",

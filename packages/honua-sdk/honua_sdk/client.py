@@ -140,9 +140,7 @@ if TYPE_CHECKING:
         WmtsClient,
         ZarrClient,
     )
-    from .protocols.edr import EdrClient
     from .protocols.scenes import ElevationClient
-    from .protocols.sensorthings import SensorThingsClient
     from .source import Source
     from .workflow import HonuaWorkflow
 
@@ -713,18 +711,6 @@ class HonuaClient(_HonuaClientState):
         from .protocols import StacClient
 
         return StacClient(self)
-
-    def edr(self) -> "EdrClient":
-        """Return an OGC API - EDR client rooted at ``/edr``."""
-        from .protocols.edr import EdrClient
-
-        return EdrClient(self)
-
-    def sensorthings(self) -> "SensorThingsClient":
-        """Return an OGC SensorThings API v1.1 client rooted at ``/sta/v1.1``."""
-        from .protocols.sensorthings import SensorThingsClient
-
-        return SensorThingsClient(self)
 
     def services(
         self,

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,9 +18,44 @@ from honua_gp._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
+    wrap_execute_error,
 )
 from honua_gp._output_artifact import OutputArtifact
 from honua_gp._session import LayerAlias, get_session
+
+
+def _audit_lines(audit_root: Path) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for path in sorted(audit_root.glob("audit-*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                out.append(json.loads(line))
+    return out
+
+
+_DOWNGRADED: list[tuple[str, Callable[[], Any]]] = [
+    ("analysis.NearestNeighbor", lambda: honua_gp.analysis.NearestNeighbor("points")),
+    ("analysis.SummarizeWithin", lambda: honua_gp.analysis.SummarizeWithin("zones", "points", "out")),
+    ("analysis.SymmetricalDifference", lambda: honua_gp.analysis.SymmetricalDifference("a", "b", "out")),
+    ("analysis.Identity", lambda: honua_gp.analysis.Identity("a", "b", "out")),
+    ("management.Delete", lambda: honua_gp.management.Delete("a")),
+]
+
+
+@pytest.mark.parametrize("qualified,invoke", _DOWNGRADED, ids=[name for name, _ in _DOWNGRADED])
+def test_downgraded_process_entries_raise_unsupported(
+    _isolated_audit_dir: Path, qualified: str, invoke: Callable[[], Any],
+) -> None:
+    with pytest.raises(honua_gp.HonuaGpUnsupportedError) as info:
+        invoke()
+    err = info.value
+    assert err.function == qualified
+    assert err.replacement_hint, f"{qualified} stub must carry a replacement hint"
+    lines = _audit_lines(_isolated_audit_dir)
+    refused = [r for r in lines if r["function"] == qualified]
+    assert refused, f"{qualified} refusal was not audited"
+    assert refused[-1]["status"] == "error"
+    assert refused[-1]["error_kind"] == "unsupported"
 
 
 def test_dispatch_entry_and_raise_unsupported_without_session(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,82 +70,38 @@ def test_dispatch_entry_and_raise_unsupported_without_session(monkeypatch: pytes
         _dispatch.raise_unsupported("analysis.UnknownTool", args=("a",), kwargs={"k": 1})
 
 
-def test_dispatch_bind_project_resolve_and_rollback(monkeypatch: pytest.MonkeyPatch) -> None:
-    honua_gp.configure(base_url="https://example.test", api_key="k")
-    session = get_session()
-    session.output_coordinate_system = "EPSG:3857"
-    session.workspace = "https://example.test/ws"
-    session.parallel_processing_factor = "50%"
+def test_dispatch_session_backend_mismatch_and_removed_dispatchers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from honua_gp._compat import COMPAT
 
-    entry = FunctionEntry(
-        backend="process",
-        status="supported",
-        process_id="fake.tool",
-        param_map={"in_features": "input", "out_fc": "output", "extra": "extra"},
-        source_params=("in_features",),
-        output_params=("out_fc",),
-    )
-    inputs, outputs, meta = _dispatch._project_to_process_inputs(
-        entry,
-        {"in_features": ("layer_a", 42), "out_fc": "out_a", "extra": "val"},
-        session=session,
-    )
-    assert isinstance(inputs["input"], tuple)
-    assert inputs["input"][1] == 42
-    assert outputs["output"]
-    assert meta["outputCoordinateSystem"] == "EPSG:3857"
-    assert meta["workspace"] == "https://example.test/ws"
-    assert meta["parallelProcessingFactor"] == "50%"
-    assert _dispatch._resolve_source_value(99, session=session) == 99
-
-    _dispatch._rollback_output_registrations(session, [])
-    assert _dispatch._signature_of(lambda x: x) is not None
-
-
-def test_dispatch_admin_source_and_backend_mismatches(monkeypatch: pytest.MonkeyPatch) -> None:
-    admin_entry = FunctionEntry(
-        backend="admin",
-        status="supported",
-        param_map={"name": "name"},
-    )
-    source_entry = FunctionEntry(
-        backend="source",
-        status="supported",
-        param_map={"table": "table"},
-    )
-    monkeypatch.setitem(_dispatch.COMPAT, "admin.FakeAdmin", admin_entry)
-    monkeypatch.setitem(_dispatch.COMPAT, "da.FakeSource", source_entry)
-
+    admin_entry = FunctionEntry(backend="admin", status="supported", param_map={"name": "name"})
+    monkeypatch.setitem(COMPAT, "admin.FakeAdmin", admin_entry)
     honua_gp.configure(base_url="https://example.test", api_key="k", admin_client=SimpleNamespace(ok=True))
 
     with pytest.raises(HonuaGpConfigurationError, match="backend=admin"):
-        _dispatch.dispatch_process("admin.FakeAdmin")
-    with pytest.raises(HonuaGpConfigurationError, match="backend=source"):
-        _dispatch.dispatch_admin("da.FakeSource", lambda _a, _b: None)
-    with pytest.raises(HonuaGpConfigurationError, match="backend=admin"):
-        with _dispatch.dispatch_source("admin.FakeAdmin"):
-            pass
-    with pytest.raises(HonuaGpConfigurationError, match="backend=admin"):
         _dispatch.dispatch_session("admin.FakeAdmin", lambda _s, _b: None)
 
-    assert _dispatch.dispatch_admin("admin.FakeAdmin", lambda adm, b: (adm.ok, b["name"]), "roads") == (True, "roads")
-    with pytest.raises(ExecuteError, match="boom"):
-        _dispatch.dispatch_admin("admin.FakeAdmin", lambda _a, _b: (_ for _ in ()).throw(RuntimeError("boom")))
-    with pytest.raises(ExecuteError, match="already"):
-        _dispatch.dispatch_admin("admin.FakeAdmin", lambda _a, _b: (_ for _ in ()).throw(ExecuteError("already")))
+    for removed in ("dispatch_process", "dispatch_admin", "dispatch_source"):
+        assert not hasattr(_dispatch, removed)
 
-    with _dispatch.dispatch_source("da.FakeSource", "parcels") as (e, b, _rec):
-        assert e.backend == "source"
-        assert b["table"] == "parcels"
-    with pytest.raises(ExecuteError, match="src-fail"):
-        with _dispatch.dispatch_source("da.FakeSource", "parcels"):
-            raise RuntimeError("src-fail")
-    with pytest.raises(ExecuteError, match="exec-err"):
-        with _dispatch.dispatch_source("da.FakeSource", "parcels"):
-            raise ExecuteError("exec-err")
-    with pytest.raises(HonuaGpResolveError, match="bad-resolve"):
-        with _dispatch.dispatch_source("da.FakeSource", "parcels"):
-            raise HonuaGpResolveError("bad-resolve")
+
+def test_wrap_execute_error_preserves_cause_and_passthrough() -> None:
+    root = RuntimeError("backend boom")
+    with pytest.raises(ExecuteError, match="demo.Tool failed: backend boom") as exc_info:
+        with wrap_execute_error("demo.Tool", compat_anchor="https://example.test/doc"):
+            raise root
+    assert exc_info.value.__cause__ is root
+    assert exc_info.value.function == "demo.Tool"
+    assert exc_info.value.error_kind == "RuntimeError"
+
+    for passthrough in (
+        ExecuteError("already"),
+        HonuaGpConfigurationError("bad cfg"),
+        HonuaGpResolveError("missing"),
+    ):
+        with pytest.raises(type(passthrough)) as info:
+            with wrap_execute_error("demo.Tool"):
+                raise passthrough
+        assert info.value is passthrough
 
 
 def test_geojson_conversions_srid_field_map_and_centroids() -> None:

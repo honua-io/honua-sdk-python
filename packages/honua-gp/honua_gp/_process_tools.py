@@ -46,7 +46,7 @@ from ._environment import check_vector_environment
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
-    HonuaGpResolveError,
+    wrap_execute_error,
 )
 from ._layer_inputs import input_filter, reject_limited_input
 from ._layer_reads import dataset_srid
@@ -54,7 +54,11 @@ from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._projector_helpers import bind_named_args
+from ._projector_helpers import (
+    FlagRule,
+    TokenRule,
+    bind_named_args,
+)
 from ._projector_helpers import (
     layer_origin as _layer_origin,
 )
@@ -221,7 +225,7 @@ def _validate_where_clause(qualified: str, where_clause: Any) -> None:
 def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
     _reject_token(
         "analysis.Buffer line_side", bound.get("line_side"),
-        spec=(
+        rule=TokenRule(
             ("FULL",),
             "honua-server's analytics.buffer-aggregate always buffers symmetrically; "
             "LEFT/RIGHT/OUTSIDE_ONLY are not modelled.",
@@ -229,15 +233,15 @@ def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
     )
     _reject_token(
         "analysis.Buffer line_end_type", bound.get("line_end_type"),
-        spec=(("ROUND",), "honua-server always emits round buffer ends; FLAT is not modelled."),
+        rule=TokenRule(("ROUND",), "honua-server always emits round buffer ends; FLAT is not modelled."),
     )
     _reject_token(
         "analysis.Buffer method", bound.get("method"),
-        spec=(("PLANAR",), "honua-server's buffer process is planar-only; GEODESIC is not modelled."),
+        rule=TokenRule(("PLANAR",), "honua-server's buffer process is planar-only; GEODESIC is not modelled."),
     )
     _reject_token(
         "analysis.Buffer dissolve_option", bound.get("dissolve_option"),
-        spec=(("NONE", "ALL", "LIST"), "use NONE, ALL or LIST."),
+        rule=TokenRule(("NONE", "ALL", "LIST"), "use NONE, ALL or LIST."),
     )
     by_field = str(bound.get("dissolve_option")).strip().upper() == "LIST"
     has_fields = bool(_csv_fields(bound.get("dissolve_field")))
@@ -254,7 +258,7 @@ def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
     )
     _reject_flag(
         "management.Dissolve multi_part", bound.get("multi_part"),
-        expected=(
+        rule=FlagRule(
             "true", "MULTI_PART", "SINGLE_PART",
             "honua-server's generalization.dissolve always emits multi-part output; "
             "SINGLE_PART is not modelled.",
@@ -262,7 +266,7 @@ def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
     )
     _reject_flag(
         "management.Dissolve unsplit_lines", bound.get("unsplit_lines"),
-        expected=(
+        rule=FlagRule(
             "false", "UNSPLIT_LINES", "DISSOLVE_LINES",
             "line-unsplitting is not modelled by generalization.dissolve.",
         ),
@@ -280,7 +284,7 @@ def _validate_project_options(bound: Mapping[str, Any]) -> None:
     )
     _reject_flag(
         "management.Project preserve_shape", bound.get("preserve_shape"),
-        expected=(
+        rule=FlagRule(
             "false", "PRESERVE_SHAPE", "NO_PRESERVE_SHAPE",
             "shape-preserving transformation is not modelled by conversion.feature-project.",
         ),
@@ -291,7 +295,7 @@ def _validate_project_options(bound: Mapping[str, Any]) -> None:
     )
     _reject_flag(
         "management.Project vertical", bound.get("vertical"),
-        expected=(
+        rule=FlagRule(
             "false", "VERTICAL", "NO_VERTICAL",
             "vertical (Z-value) transformation is not modelled by conversion.feature-project.",
         ),
@@ -485,7 +489,7 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         bound = bind_named_args(qualified, entry.positional_params, (args, kwargs))
         _validate_where_clause(qualified, bound.get("where_clause"))
         projected = _ProjectedCall(inputs={})
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor):
             _mark_requested_output(bound, session)
             check_vector_environment(qualified, session=session)
             projector(bound, session=session, projected=projected)
@@ -503,16 +507,6 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
             # published for a dataset that does not exist (and a prior alias
             # under the same name, if any, is left untouched).
             _bind_output(qualified, projected, session=session, outcome=outcome, compat_anchor=anchor)
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:  # honua_sdk transport errors -- wrap, keep cause.
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor,
-                cause=exc,
-            ) from exc
 
         output_name = projected.output_name or ""
         record["process_id"] = projected.process_id or entry.process_id

@@ -12,6 +12,7 @@ from ._routing_models import (
     ClosestFacilityOptions,
     DirectionStep,
     HonuaRoutingError,
+    LocationAllocationOptions,
     OdCostMatrixEntry,
     OdCostMatrixOptions,
     OdCostMatrixResult,
@@ -95,7 +96,13 @@ def _apply_barriers(form: dict[str, str], barriers: Sequence[RouteBarrier], in_s
 
 def _apply_common_options(
     form: dict[str, str],
-    opts: RouteSolveOptions | ServiceAreaOptions | OdCostMatrixOptions | ClosestFacilityOptions,
+    opts: (
+        RouteSolveOptions
+        | ServiceAreaOptions
+        | OdCostMatrixOptions
+        | ClosestFacilityOptions
+        | LocationAllocationOptions
+    ),
 ) -> dict[str, str]:
     form["outSR"] = str(_validate_srid(opts.out_sr, "out_sr"))
     if opts.in_sr is not None:

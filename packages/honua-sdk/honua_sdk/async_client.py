@@ -138,9 +138,7 @@ if TYPE_CHECKING:
         AsyncWmtsClient,
         AsyncZarrClient,
     )
-    from .protocols.edr import AsyncEdrClient
     from .protocols.scenes import AsyncElevationClient
-    from .protocols.sensorthings import AsyncSensorThingsClient
     from .source import AsyncSource
     from .workflow import AsyncHonuaWorkflow
 
@@ -716,18 +714,6 @@ class AsyncHonuaClient(_HonuaClientState):
         from .protocols import AsyncStacClient
 
         return AsyncStacClient(self)
-
-    def edr(self) -> "AsyncEdrClient":
-        """Return an async OGC API - EDR client rooted at ``/edr``."""
-        from .protocols.edr import AsyncEdrClient
-
-        return AsyncEdrClient(self)
-
-    def sensorthings(self) -> "AsyncSensorThingsClient":
-        """Return an async OGC SensorThings API v1.1 client rooted at ``/sta/v1.1``."""
-        from .protocols.sensorthings import AsyncSensorThingsClient
-
-        return AsyncSensorThingsClient(self)
 
     async def services(
         self,

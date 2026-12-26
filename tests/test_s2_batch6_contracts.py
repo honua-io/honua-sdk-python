@@ -1,4 +1,4 @@
-"""Contract tests for Stage 2 Batch 6 (PY-058 and EDR/SensorThings client factories)."""
+"""Contract tests for Stage 2 Batch 6 (PY-058 typed services listing and require_layer)."""
 
 from __future__ import annotations
 
@@ -7,25 +7,15 @@ import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.protocols._typed_responses import FeatureServerMetadata
-from honua_sdk.protocols.edr import AsyncEdrClient, EdrClient
-from honua_sdk.protocols.sensorthings import AsyncSensorThingsClient, SensorThingsClient
 
 
-def test_sync_client_edr_sensorthings_and_services() -> None:
+def test_sync_client_services() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/rest/services":
             return httpx.Response(200, json={"services": [{"name": "parcels", "type": "FeatureServer"}]})
-        if request.url.path == "/edr/collections":
-            return httpx.Response(200, json={"collections": []})
-        if request.url.path == "/sta/v1.1/Things":
-            return httpx.Response(200, json={"value": []})
         return httpx.Response(404)
 
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
-        assert isinstance(client.edr(), EdrClient)
-        assert isinstance(client.sensorthings(), SensorThingsClient)
-        assert client.edr().collections() == {"collections": []}
-        assert client.sensorthings().things() == {"value": []}
         services = client.services()
         assert len(services) == 1
         assert services[0].name == "parcels"
@@ -33,15 +23,13 @@ def test_sync_client_edr_sensorthings_and_services() -> None:
 
 
 @pytest.mark.anyio
-async def test_async_client_edr_sensorthings_and_services() -> None:
+async def test_async_client_services() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/rest/services":
             return httpx.Response(200, json={"services": [{"name": "roads", "type": "FeatureServer"}]})
-        return httpx.Response(200, json={"value": []})
+        return httpx.Response(404)
 
     async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
-        assert isinstance(client.edr(), AsyncEdrClient)
-        assert isinstance(client.sensorthings(), AsyncSensorThingsClient)
         services = await client.services()
         assert [svc.name for svc in services] == ["roads"]
 

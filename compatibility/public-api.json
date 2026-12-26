@@ -8732,10 +8732,6 @@
             "discovered_capabilities": {
               "kind": "property"
             },
-            "edr": {
-              "kind": "method",
-              "signature": "(self) -> \"'AsyncEdrClient'\""
-            },
             "elevation": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncElevationClient'\""
@@ -8893,10 +8889,6 @@
             "scenes": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncSceneClient'\""
-            },
-            "sensorthings": {
-              "kind": "method",
-              "signature": "(self) -> \"'AsyncSensorThingsClient'\""
             },
             "services": {
               "async": true,
@@ -10509,10 +10501,6 @@
             "discovered_capabilities": {
               "kind": "property"
             },
-            "edr": {
-              "kind": "method",
-              "signature": "(self) -> \"'EdrClient'\""
-            },
             "elevation": {
               "kind": "method",
               "signature": "(self) -> \"'ElevationClient'\""
@@ -10652,10 +10640,6 @@
             "scenes": {
               "kind": "method",
               "signature": "(self) -> \"'SceneClient'\""
-            },
-            "sensorthings": {
-              "kind": "method",
-              "signature": "(self) -> \"'SensorThingsClient'\""
             },
             "services": {
               "kind": "method",
@@ -19794,6 +19778,11 @@
               "kind": "method",
               "signature": "(self, layer_name: 'str') -> 'JsonObject'"
             },
+            "location_allocation": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, facilities: 'Sequence[RouteStop | tuple[float, float]]', demand_points: 'Sequence[DemandPoint | tuple[float, float]]', options: 'LocationAllocationOptions | None' = None) -> 'LocationAllocationResult'"
+            },
             "od_cost_matrix": {
               "async": true,
               "kind": "method",
@@ -26941,6 +26930,10 @@
             "layer_info": {
               "kind": "method",
               "signature": "(self, layer_name: 'str') -> 'JsonObject'"
+            },
+            "location_allocation": {
+              "kind": "method",
+              "signature": "(self, facilities: 'Sequence[RouteStop | tuple[float, float]]', demand_points: 'Sequence[DemandPoint | tuple[float, float]]', options: 'LocationAllocationOptions | None' = None) -> 'LocationAllocationResult'"
             },
             "od_cost_matrix": {
               "kind": "method",

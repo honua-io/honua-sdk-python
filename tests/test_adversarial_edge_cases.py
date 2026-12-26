@@ -51,10 +51,10 @@ def test_wkt_to_geojson_handles_multipolygon_empty_member() -> None:
     assert wkt_to_geojson("MULTIPOLYGON (EMPTY)") == {"type": "MultiPolygon", "coordinates": []}
 
 
-@pytest.mark.parametrize("status", [True, False])
-def test_batched_answer_rejects_boolean_status(status: bool) -> None:
-    response = httpx.Response(200, json={"responses": [{"status": status, "body": {}}]})
-    assert batched_answer(response) is None
+def test_batched_answer_rejects_boolean_status() -> None:
+    for status in (True, False):
+        response = httpx.Response(200, json={"responses": [{"status": status, "body": {}}]})
+        assert batched_answer(response) is None
 
 
 @pytest.mark.parametrize("expires_in", [1e30, 10**20, -1])

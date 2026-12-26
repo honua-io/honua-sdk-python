@@ -78,7 +78,7 @@ def _normalize_multipolygon(geometry: Any) -> MultiPolygonRings:
 
 
 def _format_ring_wkt(ring: tuple[tuple[float, float], ...]) -> str:
-    return "(" + ", ".join(f"{x:g} {y:g}" for x, y in ring) + ")"
+    return "(" + ", ".join(f"{x:.15g} {y:.15g}" for x, y in ring) + ")"
 
 
 def _format_polygon_wkt(polygon: PolygonRings) -> str:
@@ -198,6 +198,10 @@ class GeofenceRuleSpec:
         options: Mapping[str, Any],
     ) -> GeofenceRuleSpec:
         service_id, layer_id, rule_name = target
+        allowed = {"cooldown_seconds", "severity", "channels", "is_active"}
+        unexpected = sorted(set(options) - allowed)
+        if unexpected:
+            raise TypeError(f"GeofenceRuleSpec got an unexpected keyword argument {unexpected[0]!r}")
         return cls(
             service_id=service_id,
             layer_id=layer_id,

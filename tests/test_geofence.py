@@ -45,6 +45,19 @@ def test_geometry_to_wkt_polygon_feature_geo_interface_and_multipolygon() -> Non
     )
     assert geometry_to_wkt(_GeoObj(SQUARE_WITH_HOLE)).startswith("POLYGON ((0 0, 10 0")
     assert geometry_to_wkt(MULTI).startswith("MULTIPOLYGON (((0 0,")
+    maui_poly = {
+        "type": "Polygon",
+        "coordinates": [[
+            [-156.345678, 20.812345],
+            [-156.341234, 20.812345],
+            [-156.341234, 20.819876],
+            [-156.345678, 20.819876],
+        ]],
+    }
+    assert geometry_to_wkt(maui_poly) == (
+        "POLYGON ((-156.345678 20.812345, -156.341234 20.812345, "
+        "-156.341234 20.819876, -156.345678 20.819876, -156.345678 20.812345))"
+    )
 
     with pytest.raises(ValueError, match="Polygon or MultiPolygon"):
         geometry_to_wkt({"type": "Point", "coordinates": [1, 2]})
@@ -75,6 +88,8 @@ def test_zone_and_rule_specs_emit_server_payloads() -> None:
 
     with pytest.raises(ValueError, match="positive finite"):
         GeofenceRuleSpec.dwell(("fleet", 0, "bad"), 0)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
+        GeofenceRuleSpec.enter(("fleet", 0, "bad"), bogus=True)
 
 
 def test_geofence_monitor_enter_dwell_exit_and_hole_exclusion() -> None:

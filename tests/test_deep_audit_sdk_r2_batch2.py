@@ -305,7 +305,9 @@ class TestSceneAndPagingValidation:
         assert _get_float({"v": math.nan}, "v") is None
         assert _get_float({"v": "Infinity"}, "v") is None
         assert _parse_bounds({"bbox": [0, 0, math.inf, 1]}) is None
+        assert _parse_bounds({"bbox": [0, 0, math.nan, 10, 10, 20]}) is None
         assert _parse_coordinate({"pos": [0, math.nan]}, "pos") is None
+        assert _parse_coordinate({"pos": [0, math.nan, 5]}, "pos") is None
 
     def test_is_valid_extent_rejects_non_finite_heights(self) -> None:
         assert not is_valid_extent(HonuaSceneBounds(-1, -1, 1, 1, min_height=math.nan, max_height=10))

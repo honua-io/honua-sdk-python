@@ -15,7 +15,7 @@ from typing import Any
 from ._errors import HonuaGpConfigurationError
 from ._geojson import ensure_compatible_crs, materialize_feature_collection, parse_field_map
 from ._overlay_projectors import extract_single_source, extract_two_layers
-from ._projector_helpers import reject_flag, reject_if_set, reject_token, reserve_output
+from ._projector_helpers import FlagRule, TokenRule, reject_flag, reject_if_set, reject_token, reserve_output
 from ._session import HonuaSession
 
 _SIMPLE_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -47,7 +47,9 @@ def project_merge(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     )
     reject_flag(
         "management.Merge add_source", bound.get("add_source"),
-        expected=("false", "ADD_SOURCE_INFO", "NO_SOURCE_INFO", "overlay.merge does not emit a MERGE_SRC column."),
+        rule=FlagRule(
+            "false", "ADD_SOURCE_INFO", "NO_SOURCE_INFO", "overlay.merge does not emit a MERGE_SRC column."
+        ),
     )
     first, second = extract_two_layers(bound.get("inputs"), tool="management.Merge")
     reserve_output(bound.get("output"), session=session, projected=projected)
@@ -66,7 +68,9 @@ def project_merge(bound: Mapping[str, Any], *, session: HonuaSession, projected:
 def project_append(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
     reject_token(
         "management.Append schema_type", bound.get("schema_type"),
-        spec=(("NO_TEST",), "data-management.append projects source fields onto the target schema; pass 'NO_TEST'."),
+        rule=TokenRule(
+            ("NO_TEST",), "data-management.append projects source fields onto the target schema; pass 'NO_TEST'."
+        ),
     )
     reject_if_set(
         "management.Append subtype", bound.get("subtype"),
@@ -103,7 +107,7 @@ def project_append(bound: Mapping[str, Any], *, session: HonuaSession, projected
 def project_calculate_field(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
     reject_token(
         "management.CalculateField expression_type", bound.get("expression_type"),
-        spec=(("PYTHON3", "PYTHON", "PYTHON_9.3", "SQL", "EXPRESSION"), "ARCADE is not modelled."),
+        rule=TokenRule(("PYTHON3", "PYTHON", "PYTHON_9.3", "SQL", "EXPRESSION"), "ARCADE is not modelled."),
     )
     reject_if_set(
         "management.CalculateField code_block", bound.get("code_block"),
@@ -116,7 +120,7 @@ def project_calculate_field(bound: Mapping[str, Any], *, session: HonuaSession, 
     reject_flag(
         "management.CalculateField enforce_domains",
         bound.get("enforce_domains"),
-        expected=(
+        rule=FlagRule(
             "false",
             "ENFORCE_DOMAINS",
             "NO_ENFORCE_DOMAINS",

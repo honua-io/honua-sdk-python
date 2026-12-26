@@ -51,8 +51,8 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._environment import check_raster_environment
 from ._errors import (
-    ExecuteError,
     HonuaGpConfigurationError,
+    wrap_execute_error,
 )
 from ._process_jobs import JobOutcome, submit_and_wait
 from ._session import get_session
@@ -336,7 +336,7 @@ def run_raster_process(
         record["plan_id"] = effective_plan_id
         record["process_input_keys"] = sorted(str(key) for key in inputs)
         check_raster_environment(qualified, session=session)
-        try:
+        with wrap_execute_error(qualified, compat_anchor=anchor):
             processes = session.processes_client()
             outcome: JobOutcome = submit_and_wait(
                 processes,
@@ -345,16 +345,6 @@ def run_raster_process(
                 function=qualified,
                 compat_anchor=anchor,
             )
-        except (ExecuteError, HonuaGpConfigurationError):
-            raise
-        except Exception as exc:  # honua_sdk transport errors -- wrap, keep cause.
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor,
-                cause=exc,
-            ) from exc
 
         record["job_id"] = outcome.job_id
         record["job_status"] = outcome.status
@@ -378,18 +368,12 @@ def _consume(
 ) -> Any:
     """Route a terminal results document to JSON (Table/Scalar) or a handle."""
     if kind in _JSON_RESULT_KINDS:
-        try:
+        with wrap_execute_error(
+            qualified,
+            compat_anchor=anchor,
+            detail=f"failed to read its {kind} output",
+        ):
             return _consume_json(results)
-        except (ExecuteError, HonuaGpConfigurationError):
-            raise
-        except Exception as exc:  # decode/transport error consuming a JSON output.
-            raise ExecuteError(
-                f"{qualified} failed to read its {kind} output: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor,
-                cause=exc,
-            ) from exc
     return RasterResult(
         results=results,
         job_id=outcome.job_id,

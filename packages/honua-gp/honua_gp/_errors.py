@@ -7,9 +7,23 @@ top-level ``honua_gp.ExecuteError`` aliases this class so the legacy
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from honua_sdk._redaction import redact_text
+from honua_sdk.errors import HonuaError
+
+BACKEND_ERRORS: tuple[type[BaseException], ...] = (
+    HonuaError,
+    RuntimeError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    OSError,
+)
+DEFAULT_PASSTHROUGH_ERRORS: tuple[type[BaseException], ...] = ()
 
 
 class ExecuteError(Exception):
@@ -94,10 +108,36 @@ class HonuaGpResolveError(ExecuteError):
         self.path = path
 
 
+@contextmanager
+def wrap_execute_error(
+    qualified: str,
+    *,
+    compat_anchor: str | None = None,
+    detail: str | None = None,
+    caught: tuple[type[BaseException], ...] = (Exception,),
+) -> Iterator[None]:
+    """Wrap backend errors into ``ExecuteError`` while preserving the original cause."""
+    try:
+        yield
+    except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
+        raise
+    except caught as exc:
+        prefix = f"{qualified} {detail}" if detail else f"{qualified} failed"
+        raise ExecuteError(
+            f"{prefix}: {exc}",
+            function=qualified,
+            error_kind=exc.__class__.__name__,
+            compat_anchor=compat_anchor,
+            cause=exc,
+        ) from exc
+
+
 __all__ = [
+    "BACKEND_ERRORS",
     "ExecuteError",
     "ExecuteWarning",
     "HonuaGpConfigurationError",
     "HonuaGpResolveError",
     "HonuaGpUnsupportedError",
+    "wrap_execute_error",
 ]

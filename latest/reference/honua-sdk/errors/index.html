@@ -2161,6 +2161,7 @@ can <code>except</code> them individually while still catching
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.status_code">status_code</span></code></td>
             <td>
+                  <code><span title="int">int</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2171,6 +2172,7 @@ can <code>except</code> them individually while still catching
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.message">message</span></code></td>
             <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2182,6 +2184,7 @@ response reason phrase when none was provided in the body).</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.details">details</span></code></td>
             <td>
+                  <code><span title="tuple">tuple</span>[<span title="str">str</span>, ...]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2193,6 +2196,7 @@ name of an unknown field. <code>str(error)</code> includes these texts.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.body">body</span></code></td>
             <td>
+                  <code><span title="typing.Any">Any</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2204,6 +2208,7 @@ response text or <code>None</code>, with credentials masked.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.request_id">request_id</span></code></td>
             <td>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2229,6 +2234,7 @@ headers (<code>Authorization</code>, <code>Cookie</code>, <code>Proxy-Authorizat
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaHttpError.error_code">error_code</span></code></td>
             <td>
+                  <code><span title="int">int</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2319,6 +2325,7 @@ handlers catch these unchanged.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaAuthError.status_code">status_code</span></code></td>
             <td>
+                  <code><span title="int">int</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2330,6 +2337,7 @@ failure).</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaAuthError.message">message</span></code></td>
             <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2340,6 +2348,7 @@ failure).</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaAuthError.body">body</span></code></td>
             <td>
+                  <code><span title="typing.Any">Any</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2351,6 +2360,7 @@ with credentials masked.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaAuthError.request_id">request_id</span></code></td>
             <td>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2440,6 +2450,7 @@ when present and well-formed, otherwise <code>None</code>.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaRateLimitError.status_code">status_code</span></code></td>
             <td>
+                  <code><span title="int">int</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2450,6 +2461,7 @@ when present and well-formed, otherwise <code>None</code>.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaRateLimitError.message">message</span></code></td>
             <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2460,6 +2472,7 @@ when present and well-formed, otherwise <code>None</code>.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaRateLimitError.body">body</span></code></td>
             <td>
+                  <code><span title="typing.Any">Any</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2482,6 +2495,7 @@ or <code>None</code> when the header was absent / unparseable.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaRateLimitError.request_id">request_id</span></code></td>
             <td>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2572,6 +2586,7 @@ this error.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaResponseError.status_code">status_code</span></code></td>
             <td>
+                  <code><span title="int">int</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2582,6 +2597,7 @@ this error.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaResponseError.message">message</span></code></td>
             <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2592,6 +2608,7 @@ this error.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaResponseError.body">body</span></code></td>
             <td>
+                  <code><span title="typing.Any">Any</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2603,6 +2620,7 @@ with credentials masked.</p>
           <tr class="doc-section-item">
             <td><code><span title="honua_sdk.errors.HonuaResponseError.machine_code">machine_code</span></code></td>
             <td>
+                  <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -2747,15 +2765,14 @@ raised by the SDK transport layer.</p>
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
-              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError">HonuaTransportError</a></code></p>
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError">HonuaTransportError</a></code>, <code><span title="TimeoutError">TimeoutError</span></code></p>
 
 
 
-        <p>Request exceeded the configured timeout.</p>
-<p>Subclass of :class:<code>HonuaTransportError</code>; catch the parent class to
-treat timeouts and other transport failures uniformly. Raised when
-the underlying :class:<code>httpx.Timeout</code> (connect / read / write / pool)
-fires before the server returns a response.</p>
+        <p>Request or operation exceeded the configured timeout.</p>
+<p>Shared base for HTTP, gRPC, geoprocessing, and printing timeouts.
+Subclass of both :class:<code>HonuaTransportError</code> and builtin
+:class:<code>TimeoutError</code>.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>

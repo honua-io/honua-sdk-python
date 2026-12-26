@@ -6,10 +6,11 @@ import json
 from typing import Any
 from urllib.parse import parse_qs
 
-import geopandas as gpd
 import httpx
 import pytest
-from shapely.geometry import Point
+
+gpd = pytest.importorskip("geopandas")
+Point = pytest.importorskip("shapely.geometry").Point
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk._geodataframe_diff import _values_equal, diff_geodataframes

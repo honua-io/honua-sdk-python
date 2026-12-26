@@ -6,8 +6,6 @@ import asyncio
 import math
 from typing import Any
 
-import numpy as np
-import pandas as pd
 import pytest
 from honua_sdk import filters
 from honua_sdk import geopandas as hgp
@@ -56,6 +54,7 @@ def test_intersects_bbox_rejects_bool_coordinates(bbox: tuple[Any, ...]) -> None
 
 
 def test_exact_integers_does_not_coerce_bool_to_int64() -> None:
+    pd = pytest.importorskip("pandas")
     big = 2**55 + 1
     frame = pd.DataFrame({"x": [float(big), 1.0]})
     result = hgp._exact_integers(frame, [{"x": big}, {"x": True}])
@@ -64,6 +63,7 @@ def test_exact_integers_does_not_coerce_bool_to_int64() -> None:
 
 
 def test_exact_integers_handles_unrepresentably_large_int() -> None:
+    pd = pytest.importorskip("pandas")
     huge = 10**400
     frame = pd.DataFrame({"x": [1.0, 2.0]})
     result = hgp._exact_integers(frame, [{"x": huge}, {"x": 1}])
@@ -72,6 +72,7 @@ def test_exact_integers_handles_unrepresentably_large_int() -> None:
 
 
 def test_geoservices_multipoint_skips_none_and_nan_points() -> None:
+    pytest.importorskip("geopandas")
     assert hgp._geoservices_geometry_to_shapely({"points": [None]}) is None
     assert hgp._geoservices_geometry_to_shapely({"points": [[math.nan, math.nan]]}) is None
     geom = hgp._geoservices_geometry_to_shapely({"points": [[1, 2], None, [math.nan, 4], [5, 6]]})
@@ -80,10 +81,12 @@ def test_geoservices_multipoint_skips_none_and_nan_points() -> None:
 
 
 def test_json_safe_value_handles_ndarray() -> None:
+    np = pytest.importorskip("numpy")
     assert hgp._json_safe_value(np.array([1, 2, 3])) == [1, 2, 3]
 
 
 def test_geojson_value_rejects_non_finite_float() -> None:
+    pytest.importorskip("geopandas")
     assert hgp._geojson_value(math.nan) is None
     with pytest.raises(ValueError, match="finite"):
         hgp._geojson_value(math.inf)
@@ -95,6 +98,7 @@ def test_geojson_value_rejects_non_finite_float() -> None:
 
 
 def test_where_treats_pandas_na_as_sql_null() -> None:
+    pd = pytest.importorskip("pandas")
     assert _where.parse_where("x IS NULL")({"x": pd.NA}) is True
     assert _where.parse_where("x IS NOT NULL")({"x": pd.NA}) is False
     assert _where.parse_where("x = 1")({"x": pd.NA}) is None

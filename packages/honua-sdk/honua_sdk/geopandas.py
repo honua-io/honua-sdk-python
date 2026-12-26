@@ -183,6 +183,17 @@ def _normalize_geoservices_coord(
     return (x, y, float(z))
 
 
+def _geoservices_multipoint_to_shapely(pts: Any, *, has_z: bool, has_m: bool) -> Any:
+    if not pts:
+        return None
+    points = [
+        Point(*_normalize_geoservices_coord(p, has_z=has_z, has_m=has_m))
+        for p in pts
+        if p is not None and not _coord_is_missing(p[0]) and not _coord_is_missing(p[1])
+    ]
+    return MultiPoint(points) if points else None
+
+
 def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
     geom: dict[str, Any] | None,
     *,
@@ -211,15 +222,7 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
         return Point(x, y)
 
     if "points" in geom:
-        pts = geom["points"]
-        if not pts:
-            return None
-        points = [
-            Point(*_normalize_geoservices_coord(p, has_z=has_z, has_m=has_m))
-            for p in pts
-            if p is not None and not _coord_is_missing(p[0]) and not _coord_is_missing(p[1])
-        ]
-        return MultiPoint(points) if points else None
+        return _geoservices_multipoint_to_shapely(geom["points"], has_z=has_z, has_m=has_m)
 
     if "paths" in geom:
         paths = geom["paths"]

@@ -42,6 +42,8 @@ class GeneratedTwin:
 
 GENERATED_TWINS: tuple[GeneratedTwin, ...] = (
     GeneratedTwin(_SDK_ROOT / "protocols/_odata_crud.py", "_AsyncODataCrudMixin", "_SyncODataCrudMixin"),
+    GeneratedTwin(_SDK_ROOT / "ogc.py", "AsyncHonuaOgcFeatures", "HonuaOgcFeatures"),
+    GeneratedTwin(_SDK_ROOT / "ogc.py", "AsyncHonuaOgcFeatureCollection", "HonuaOgcFeatureCollection"),
     GeneratedTwin(_SDK_ROOT / "protocols/odata.py", "AsyncODataClient", "ODataClient"),
     GeneratedTwin(_SDK_ROOT / "protocols/ogc_styles.py", "AsyncOgcStylesClient", "OgcStylesClient"),
     GeneratedTwin(_SDK_ROOT / "protocols/terrain.py", "AsyncTerrainClient", "TerrainClient"),

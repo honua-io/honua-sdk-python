@@ -1,7 +1,6 @@
 """Typed models for core Honua SDK responses.
 
-This package fans the former single-file ``models.py`` module out into focused
-submodules grouped by resource:
+This package organizes typed model dataclasses into focused submodules grouped by resource:
 
 * :mod:`._protocols` — :data:`Protocol` / :data:`Capability` literals, the
   ``PROTOCOLS`` / ``CAPABILITIES`` / alias / default tables, and the

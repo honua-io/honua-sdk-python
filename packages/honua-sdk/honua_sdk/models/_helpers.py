@@ -1,9 +1,8 @@
 """Shared payload-coercion helpers for the model dataclasses.
 
-These private helpers are imported across the ``honua_sdk.models`` submodules
-and were factored out of the former single-file ``models.py`` module. They are
-not part of the public API; the canonical public names are re-exported from
-:mod:`honua_sdk.models`.
+These private helpers are imported across the ``honua_sdk.models`` submodules.
+They are not part of the public API; the canonical public names are re-exported
+from :mod:`honua_sdk.models`.
 """
 
 from __future__ import annotations

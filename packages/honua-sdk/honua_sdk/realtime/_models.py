@@ -169,7 +169,9 @@ class ReconnectPolicy:
     jitter_ratio: float = 0.2
 
     def __post_init__(self) -> None:
-        if self.max_attempts is not None and (isinstance(self.max_attempts, bool) or self.max_attempts < 0):
+        if self.max_attempts is not None and (
+            isinstance(self.max_attempts, bool) or not isinstance(self.max_attempts, int) or self.max_attempts < 0
+        ):
             raise ValueError("max_attempts must be a non-negative integer or None.")
         _validate_non_negative_finite(self.initial_delay_seconds, "initial_delay_seconds")
         _validate_non_negative_finite(self.max_delay_seconds, "max_delay_seconds")
@@ -231,9 +233,17 @@ class FeatureStreamConfig:
     def __post_init__(self) -> None:
         if self.transport not in _VALID_TRANSPORTS:
             raise ValueError(f"Unsupported transport mode {self.transport!r}.")
-        if isinstance(self.max_message_bytes, bool) or self.max_message_bytes <= 0:
+        if (
+            isinstance(self.max_message_bytes, bool)
+            or not isinstance(self.max_message_bytes, int)
+            or self.max_message_bytes <= 0
+        ):
             raise ValueError("max_message_bytes must be a positive integer.")
-        if isinstance(self.max_control_frame_bytes, bool) or self.max_control_frame_bytes <= 0:
+        if (
+            isinstance(self.max_control_frame_bytes, bool)
+            or not isinstance(self.max_control_frame_bytes, int)
+            or self.max_control_frame_bytes <= 0
+        ):
             raise ValueError("max_control_frame_bytes must be a positive integer.")
         _validate_positive_optional(self.open_timeout_seconds, "open_timeout_seconds")
         _validate_positive_optional(self.heartbeat_interval_seconds, "heartbeat_interval_seconds")

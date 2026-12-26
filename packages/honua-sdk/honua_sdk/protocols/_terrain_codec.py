@@ -57,8 +57,14 @@ def terrain_dataset_path(root: str, dataset_id: str | int, suffix: str) -> str:
     return f"{root.rstrip('/')}/{segment}/{suffix.lstrip('/')}"
 
 
+def _require_coord_ints(coord: TerrainTileCoord) -> None:
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (coord.z, coord.x, coord.y)):
+        raise HonuaTerrainError("Terrain tile coordinates (z, x, y) must be integers.")
+
+
 def validate_xyz_tile_coord(coord: TerrainTileCoord) -> TerrainTileCoord:
     """Validate WebMercator XYZ tile coordinates for Terrain-RGB tiles."""
+    _require_coord_ints(coord)
     if coord.z < 0 or coord.z > _MAX_TILE_ZOOM:
         raise HonuaTerrainError(f"Invalid tile zoom z={coord.z}.")
     limit = 1 << coord.z
@@ -71,6 +77,7 @@ def validate_xyz_tile_coord(coord: TerrainTileCoord) -> TerrainTileCoord:
 
 def validate_tms_tile_coord(coord: TerrainTileCoord) -> TerrainTileCoord:
     """Validate geographic EPSG:4326 TMS tile coordinates for Quantized-Mesh tiles."""
+    _require_coord_ints(coord)
     if coord.z < 0 or coord.z > _MAX_TILE_ZOOM:
         raise HonuaTerrainError(f"Invalid tile zoom z={coord.z}.")
     rows = 1 << coord.z
@@ -120,7 +127,11 @@ def decode_terrain_rgb(pixel: Sequence[int]) -> float | None:
 
 def encode_terrain_rgb(elevation_meters: float) -> tuple[int, int, int]:
     """Encode an elevation in meters to a Mapbox Terrain-RGB ``(R, G, B)`` triple."""
-    if not math.isfinite(elevation_meters):
+    if (
+        isinstance(elevation_meters, bool)
+        or not isinstance(elevation_meters, (int, float))
+        or not math.isfinite(elevation_meters)
+    ):
         raise HonuaTerrainError("elevation_meters must be a finite number.")
     scaled = round((elevation_meters - TERRAIN_RGB_OFFSET_METERS) / TERRAIN_RGB_SCALE_METERS)
     if scaled < 0 or scaled > _MAX_RGB_VALUE:
@@ -131,16 +142,25 @@ def encode_terrain_rgb(elevation_meters: float) -> tuple[int, int, int]:
     return red, green, blue
 
 
-def _bounds_tuple(raw: Any) -> tuple[float, float, float, float] | None:
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) != _BOUNDS_LENGTH:
+def _finite_tuple(raw: Any, length: int) -> tuple[float, ...] | None:
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) != length:
         return None
-    return (float(raw[0]), float(raw[1]), float(raw[2]), float(raw[3]))
+    out: list[float] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+            return None
+        out.append(float(item))
+    return tuple(out)
+
+
+def _bounds_tuple(raw: Any) -> tuple[float, float, float, float] | None:
+    values = _finite_tuple(raw, _BOUNDS_LENGTH)
+    return None if values is None else (values[0], values[1], values[2], values[3])
 
 
 def _center_tuple(raw: Any) -> tuple[float, float, float] | None:
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) != _CENTER_LENGTH:
-        return None
-    return (float(raw[0]), float(raw[1]), float(raw[2]))
+    values = _finite_tuple(raw, _CENTER_LENGTH)
+    return None if values is None else (values[0], values[1], values[2])
 
 
 def _parse_extent(raw: Any) -> TerrainExtentMetadata | None:
@@ -237,11 +257,15 @@ def _parse_no_data(raw: Any) -> TerrainNoDataMetadata:
     data: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
     err = HonuaTerrainError
     sentinel_raw = data.get("terrainRgbSentinel")
-    sentinel = (
-        (int(sentinel_raw[0]), int(sentinel_raw[1]), int(sentinel_raw[2]))
-        if isinstance(sentinel_raw, Sequence) and len(sentinel_raw) == _SENTINEL_RGB_LENGTH
-        else (0, 0, 0)
-    )
+    if (
+        isinstance(sentinel_raw, Sequence)
+        and not isinstance(sentinel_raw, (str, bytes))
+        and len(sentinel_raw) == _SENTINEL_RGB_LENGTH
+        and all(isinstance(ch, int) and not isinstance(ch, bool) for ch in sentinel_raw)
+    ):
+        sentinel = (sentinel_raw[0], sentinel_raw[1], sentinel_raw[2])
+    else:
+        sentinel = (0, 0, 0)
     sentinel_meters = opt_float(data, "terrainRgbSentinelMeters", err)
     return TerrainNoDataMetadata(
         source_no_data_value=opt_float(data, "sourceNoDataValue", err),
@@ -285,12 +309,13 @@ def _parse_available_ranges(raw: Any) -> tuple[tuple[QuantizedMeshTileRange, ...
         if not isinstance(level, Sequence) or isinstance(level, (str, bytes)):
             levels.append(())
             continue
+        err = HonuaTerrainError
         ranges = tuple(
             QuantizedMeshTileRange(
-                start_x=int(item.get("startX", 0)),
-                start_y=int(item.get("startY", 0)),
-                end_x=int(item.get("endX", 0)),
-                end_y=int(item.get("endY", 0)),
+                start_x=opt_int(item, "startX", err) or 0,
+                start_y=opt_int(item, "startY", err) or 0,
+                end_x=opt_int(item, "endX", err) or 0,
+                end_y=opt_int(item, "endY", err) or 0,
             )
             for item in level
             if isinstance(item, Mapping)

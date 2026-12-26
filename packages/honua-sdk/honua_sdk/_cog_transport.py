@@ -93,6 +93,8 @@ def normalize_bbox(bbox: Sequence[float]) -> tuple[float, float, float, float]:
     """Validate and normalize a four-element ``(minx, miny, maxx, maxy)`` bounding box."""
     if len(bbox) != _BBOX_LENGTH:
         raise HonuaCogError("invalid-window", "Window bbox must contain exactly four numbers (minx, miny, maxx, maxy).")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in bbox):
+        raise HonuaCogError("invalid-window", "Window bbox coordinates must be finite numbers.")
     vals = tuple(float(v) for v in bbox)
     if any(not math.isfinite(v) for v in vals):
         raise HonuaCogError("invalid-window", "Window bbox coordinates must be finite numbers.")
@@ -104,7 +106,14 @@ def normalize_bbox(bbox: Sequence[float]) -> tuple[float, float, float, float]:
 def normalize_window_size(size: tuple[int, int], limits: CogTransferLimits) -> tuple[int, int]:
     """Validate requested window dimensions against ``max_window_pixels``."""
     width, height = size
-    if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+    if (
+        isinstance(width, bool)
+        or isinstance(height, bool)
+        or not isinstance(width, int)
+        or not isinstance(height, int)
+        or width <= 0
+        or height <= 0
+    ):
         raise HonuaCogError("invalid-window", "Window size must be a pair of positive integers (width, height).")
     if width * height > limits.max_window_pixels:
         raise HonuaCogError(
@@ -141,7 +150,7 @@ def build_cloud_raster_tile_path(
     request: CogTileRequest,
 ) -> tuple[str, dict[str, Any] | None]:
     """Validate and build the managed COG standalone tile route path."""
-    if isinstance(cloud_raster_id, bool) or cloud_raster_id <= 0:
+    if isinstance(cloud_raster_id, bool) or not isinstance(cloud_raster_id, int) or cloud_raster_id <= 0:
         raise ValueError("cloud_raster_id must be a positive integer.")
     fmt = request.output_format.strip().lower()
     if fmt not in SUPPORTED_PUBLIC_TILE_FORMATS:
@@ -151,6 +160,8 @@ def build_cloud_raster_tile_path(
     tms_eval = evaluate_cog_tile_matrix_set(request.tile_matrix_set)
     if not tms_eval.is_supported:
         raise HonuaCogError("unsupported-crs", tms_eval.reason)
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (request.z, request.x, request.y)):
+        raise ValueError("Tile coordinates (z, x, y) are out of range.")
     if request.z < 0 or request.z > _MAX_ZOOM_LEVEL or request.x < 0 or request.y < 0:
         raise ValueError("Tile coordinates (z, x, y) are out of range.")
     max_index = (1 << request.z) - 1

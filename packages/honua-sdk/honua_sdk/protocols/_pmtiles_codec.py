@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 import zlib
@@ -72,6 +73,8 @@ def resolve_pmtiles_target(target: str) -> str:
         if parts.username is not None or parts.password is not None:
             raise HonuaPmtilesError("invalid-request", "PMTiles target URL must not embed credentials.")
         return cleaned
+    if cleaned.startswith("//"):
+        raise HonuaPmtilesError("invalid-request", "PMTiles target must not be a protocol-relative URL.")
     if any(seg in {".", ".."} for seg in cleaned.split("/")):
         raise HonuaPmtilesError("invalid-request", "PMTiles target must not contain path traversal segments.")
     return cleaned if cleaned.startswith("/") else f"{PMTILES_PROXY_PREFIX}/{cleaned.lstrip('/')}"
@@ -205,6 +208,21 @@ def decompress_internal(raw: bytes, compression: PmtilesCompression, budget: Tra
     return out
 
 
+def _strict_opt_int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _finite_float_tuple(raw: Any, length: int) -> tuple[float, ...] | None:
+    if not isinstance(raw, list) or len(raw) != length:
+        return None
+    out: list[float] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+            return None
+        out.append(float(item))
+    return tuple(out)
+
+
 def parse_vector_layers(raw: Any) -> tuple[PmtilesVectorLayerInfo, ...]:
     if not isinstance(raw, list):
         return ()
@@ -217,8 +235,8 @@ def parse_vector_layers(raw: Any) -> tuple[PmtilesVectorLayerInfo, ...]:
             PmtilesVectorLayerInfo(
                 id=entry["id"],
                 description=entry.get("description") if isinstance(entry.get("description"), str) else None,
-                min_zoom=entry.get("minzoom") if isinstance(entry.get("minzoom"), int) else None,
-                max_zoom=entry.get("maxzoom") if isinstance(entry.get("maxzoom"), int) else None,
+                min_zoom=_strict_opt_int(entry.get("minzoom")),
+                max_zoom=_strict_opt_int(entry.get("maxzoom")),
                 fields={str(k): str(v) for k, v in f_raw.items()} if isinstance(f_raw, Mapping) else {},
             )
         )
@@ -261,25 +279,19 @@ def assemble_archive_metadata(
 
 
 def parse_tilejson(raw: JsonObject) -> TileJsonDocument:
-    b_raw, c_raw, t_raw = raw.get("bounds"), raw.get("center"), raw.get("tiles")
-    bounds = (
-        (float(b_raw[0]), float(b_raw[1]), float(b_raw[2]), float(b_raw[3]))
-        if isinstance(b_raw, list) and len(b_raw) == _BOUNDS_LEN
-        else None
-    )
-    center = (
-        (float(c_raw[0]), float(c_raw[1]), float(c_raw[2]))
-        if isinstance(c_raw, list) and len(c_raw) == _CENTER_LEN
-        else None
-    )
+    t_raw = raw.get("tiles")
+    raw_bounds = _finite_float_tuple(raw.get("bounds"), _BOUNDS_LEN)
+    bounds = (raw_bounds[0], raw_bounds[1], raw_bounds[2], raw_bounds[3]) if raw_bounds is not None else None
+    raw_center = _finite_float_tuple(raw.get("center"), _CENTER_LEN)
+    center = (raw_center[0], raw_center[1], raw_center[2]) if raw_center is not None else None
     return TileJsonDocument(
         tilejson=str(raw.get("tilejson", "3.0.0")),
         tiles=tuple(str(t) for t in t_raw) if isinstance(t_raw, list) else (),
         name=raw.get("name") if isinstance(raw.get("name"), str) else None,
         description=raw.get("description") if isinstance(raw.get("description"), str) else None,
         scheme=str(raw.get("scheme", "xyz")),
-        min_zoom=raw.get("minzoom") if isinstance(raw.get("minzoom"), int) else None,
-        max_zoom=raw.get("maxzoom") if isinstance(raw.get("maxzoom"), int) else None,
+        min_zoom=_strict_opt_int(raw.get("minzoom")),
+        max_zoom=_strict_opt_int(raw.get("maxzoom")),
         bounds=bounds,
         center=center,
         vector_layers=parse_vector_layers(raw.get("vector_layers")),

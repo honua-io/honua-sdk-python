@@ -149,7 +149,11 @@ def build_synchronize_form(options: SynchronizeReplicaOptions) -> dict[str, str]
     if options.sync_direction not in _VALID_SYNC_DIRECTIONS:
         raise HonuaReplicaSyncError(f"Unsupported sync_direction: {options.sync_direction!r}.")
     conflict_handling = require_conflict_handling(options.conflict_handling)
-    if options.replica_server_gen is not None and options.replica_server_gen < 0:
+    if options.replica_server_gen is not None and (
+        isinstance(options.replica_server_gen, bool)
+        or not isinstance(options.replica_server_gen, int)
+        or options.replica_server_gen < 0
+    ):
         raise HonuaReplicaSyncError("replica_server_gen must be a non-negative integer.")
     form: dict[str, str] = {
         "f": "json",

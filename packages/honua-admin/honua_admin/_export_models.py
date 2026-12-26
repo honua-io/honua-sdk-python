@@ -158,6 +158,7 @@ class LayerExportResult:
         return self.status == "completed"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ExportStreamMetadata:
     """Async job metadata attached to a streamed export result."""
@@ -167,6 +168,7 @@ class ExportStreamMetadata:
     download_url: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class StreamRequestConfig:
     """Per-call options and owning admin client for a same-origin export stream."""

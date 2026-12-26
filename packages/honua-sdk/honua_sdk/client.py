@@ -140,7 +140,9 @@ if TYPE_CHECKING:
         WmtsClient,
         ZarrClient,
     )
+    from .protocols.edr import EdrClient
     from .protocols.scenes import ElevationClient
+    from .protocols.sensorthings import SensorThingsClient
     from .source import Source
     from .workflow import HonuaWorkflow
 
@@ -711,6 +713,30 @@ class HonuaClient(_HonuaClientState):
         from .protocols import StacClient
 
         return StacClient(self)
+
+    def edr(self) -> "EdrClient":
+        """Return an OGC API - EDR client rooted at ``/edr``."""
+        from .protocols.edr import EdrClient
+
+        return EdrClient(self)
+
+    def sensorthings(self) -> "SensorThingsClient":
+        """Return an OGC SensorThings API v1.1 client rooted at ``/sta/v1.1``."""
+        from .protocols.sensorthings import SensorThingsClient
+
+        return SensorThingsClient(self)
+
+    def services(
+        self,
+        *,
+        folder_name: str | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> list[ServiceSummary]:
+        """List GeoServices catalog entries as typed :class:`ServiceSummary` objects."""
+        return self.list_service_summaries(
+            folder_name=folder_name, timeout=timeout, extra_headers=extra_headers
+        )
 
     def scenes(self) -> "SceneClient":
         """Return a 3D scene metadata + resolution wrapper.

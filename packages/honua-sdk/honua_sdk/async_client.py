@@ -138,7 +138,9 @@ if TYPE_CHECKING:
         AsyncWmtsClient,
         AsyncZarrClient,
     )
+    from .protocols.edr import AsyncEdrClient
     from .protocols.scenes import AsyncElevationClient
+    from .protocols.sensorthings import AsyncSensorThingsClient
     from .source import AsyncSource
     from .workflow import AsyncHonuaWorkflow
 
@@ -714,6 +716,30 @@ class AsyncHonuaClient(_HonuaClientState):
         from .protocols import AsyncStacClient
 
         return AsyncStacClient(self)
+
+    def edr(self) -> "AsyncEdrClient":
+        """Return an async OGC API - EDR client rooted at ``/edr``."""
+        from .protocols.edr import AsyncEdrClient
+
+        return AsyncEdrClient(self)
+
+    def sensorthings(self) -> "AsyncSensorThingsClient":
+        """Return an async OGC SensorThings API v1.1 client rooted at ``/sta/v1.1``."""
+        from .protocols.sensorthings import AsyncSensorThingsClient
+
+        return AsyncSensorThingsClient(self)
+
+    async def services(
+        self,
+        *,
+        folder_name: str | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> list[ServiceSummary]:
+        """List GeoServices catalog entries as typed :class:`ServiceSummary` objects."""
+        return await self.list_service_summaries(
+            folder_name=folder_name, timeout=timeout, extra_headers=extra_headers
+        )
 
     def scenes(self) -> "AsyncSceneClient":
         """Return an async 3D scene metadata + resolution wrapper.

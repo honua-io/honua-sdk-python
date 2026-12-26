@@ -303,6 +303,20 @@ class FeatureServerMetadata:
         target = str(identifier).strip().lower()
         return next((item for item in self.layers if item.name.lower() == target), None)
 
+    def require_layer(self, identifier: int | str | None = None) -> FeatureServerLayerRef:
+        """Resolve a layer or raise ``ValueError`` naming every valid ``id: name`` choice."""
+        choices = ", ".join(f"{item.id}: {item.name}" for item in self.layers) or "none"
+        if identifier is None:
+            if len(self.layers) == 1:
+                return self.layers[0]
+            if not self.layers:
+                raise ValueError("Service advertises no layers.")
+            raise ValueError(f"Service has multiple layers; specify one of: {choices}.")
+        found = self.layer(identifier)
+        if found is None:
+            raise ValueError(f"Unknown layer {identifier!r}; valid layers: {choices}.")
+        return found
+
     def table(self, identifier: int | str) -> FeatureServerTableRef | None:
         """Find a table by numeric id or case-insensitive name."""
         if isinstance(identifier, int) and not isinstance(identifier, bool):

@@ -8732,6 +8732,10 @@
             "discovered_capabilities": {
               "kind": "property"
             },
+            "edr": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncEdrClient'\""
+            },
             "elevation": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncElevationClient'\""
@@ -8889,6 +8893,15 @@
             "scenes": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncSceneClient'\""
+            },
+            "sensorthings": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncSensorThingsClient'\""
+            },
+            "services": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, *, folder_name: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
             },
             "source": {
               "kind": "method",
@@ -10496,6 +10509,10 @@
             "discovered_capabilities": {
               "kind": "property"
             },
+            "edr": {
+              "kind": "method",
+              "signature": "(self) -> \"'EdrClient'\""
+            },
             "elevation": {
               "kind": "method",
               "signature": "(self) -> \"'ElevationClient'\""
@@ -10635,6 +10652,14 @@
             "scenes": {
               "kind": "method",
               "signature": "(self) -> \"'SceneClient'\""
+            },
+            "sensorthings": {
+              "kind": "method",
+              "signature": "(self) -> \"'SensorThingsClient'\""
+            },
+            "services": {
+              "kind": "method",
+              "signature": "(self, *, folder_name: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
             },
             "source": {
               "kind": "method",
@@ -21762,6 +21787,10 @@
             "layer": {
               "kind": "method",
               "signature": "(self, identifier: 'int | str') -> 'FeatureServerLayerRef | None'"
+            },
+            "require_layer": {
+              "kind": "method",
+              "signature": "(self, identifier: 'int | str | None' = None) -> 'FeatureServerLayerRef'"
             },
             "table": {
               "kind": "method",

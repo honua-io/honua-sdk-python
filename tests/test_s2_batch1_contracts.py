@@ -197,6 +197,32 @@ def test_connect_and_capabilities_match_and_respect_available_flag() -> None:
         assert DataPlaneCapabilities.from_manifest(manifest) == caps
 
 
+def test_manifest_merges_readiness_and_catalog_protocols() -> None:
+    manifest = {
+        "serverVersion": "2026.5.0",
+        "capabilities": [
+            {"key": "ogc-features", "supported": True, "enabled": True, "available": True},
+            {"key": "grpc", "supported": True, "enabled": True, "available": False},
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/capabilities/manifest":
+            return httpx.Response(200, json=manifest)
+        if request.url.path == "/healthz/ready":
+            return httpx.Response(200, json={"protocols": ["geoservices-feature-service"], "status": "Ready"})
+        if request.url.path == "/rest/services":
+            return httpx.Response(200, json={"services": [{"name": "parcels", "type": "FeatureServer"}]})
+        return httpx.Response(404)
+
+    with connect("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
+        caps = client.capabilities()
+        assert "geoservices-feature-service" in caps.protocols
+        assert caps.features.get("readiness") is True
+        assert caps.supports("ogc-features") is True
+        assert caps.supports("grpc") is False
+
+
 def test_odata_source_reads_named_entity_set() -> None:
     paths: list[str] = []
 

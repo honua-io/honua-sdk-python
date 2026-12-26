@@ -250,17 +250,39 @@ def _is_honua_discovery(
     )
 
 
+def _merge_manifest_and_discovery(
+    manifest: Mapping[str, Any],
+    readiness: Mapping[str, Any],
+    catalog: Mapping[str, Any],
+) -> DataPlaneCapabilities:
+    base = _capabilities_from_manifest(manifest)
+    if not readiness and not catalog:
+        return base
+    discovered = DataPlaneCapabilities.from_discovery(readiness=readiness, catalog=catalog)
+    merged_features = {**dict(discovered.features), **dict(base.features)}
+    merged_protocols = frozenset(
+        (*discovered.protocols, *(p for p in base.protocols if merged_features.get(p) is not False))
+    )
+    return DataPlaneCapabilities(
+        server_version=base.server_version or discovered.server_version,
+        release_channel=base.release_channel or discovered.release_channel,
+        protocols=merged_protocols,
+        features=merged_features,
+        raw={**dict(base.raw), "readiness": dict(readiness), "catalog": dict(catalog)},
+    )
+
+
 def _probe_capabilities_sync(client: HonuaClient, options: _ProbeOptions | None = None) -> DataPlaneCapabilities:
     opts = options or _ProbeOptions()
     payload = _get_json_or_none_sync(client, _CAPABILITIES_PATH, options=opts)
     if payload is not None:
         return DataPlaneCapabilities.from_dict(payload)
     manifest = _get_json_or_none_sync(client, _CAPABILITIES_MANIFEST_PATH, options=opts)
-    if manifest is not None:
-        return _capabilities_from_manifest(manifest)
     readiness = _readiness_or_empty_sync(client, options=opts)
     json_opts = replace(opts, params={"f": "json"})
     catalog = _get_json_or_none_sync(client, "/rest/services", json_opts) or {}
+    if manifest is not None:
+        return _merge_manifest_and_discovery(manifest, readiness, catalog)
     ogc_landing = _get_json_or_none_sync(client, _OGC_FEATURES_LANDING_PATH, json_opts)
     if opts.require_honua and not _is_honua_discovery(readiness, catalog, ogc_landing):
         raise _not_a_honua_server(client._base_url)
@@ -277,11 +299,11 @@ async def _probe_capabilities_async(
     if payload is not None:
         return DataPlaneCapabilities.from_dict(payload)
     manifest = await _get_json_or_none_async(client, _CAPABILITIES_MANIFEST_PATH, options=opts)
-    if manifest is not None:
-        return _capabilities_from_manifest(manifest)
     readiness = await _readiness_or_empty_async(client, options=opts)
     json_opts = replace(opts, params={"f": "json"})
     catalog = await _get_json_or_none_async(client, "/rest/services", json_opts) or {}
+    if manifest is not None:
+        return _merge_manifest_and_discovery(manifest, readiness, catalog)
     ogc_landing = await _get_json_or_none_async(client, _OGC_FEATURES_LANDING_PATH, json_opts)
     if opts.require_honua and not _is_honua_discovery(readiness, catalog, ogc_landing):
         raise _not_a_honua_server(client._base_url)

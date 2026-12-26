@@ -1,7 +1,7 @@
 """Asynchronous retry transport wrapper for httpx.
 
 This module owns only the **asynchronous I/O dispatch** for retries: it drives
-``self._wrapped.handle_async_request`` and ``asyncio.sleep`` between attempts.
+``self._wrapped.handle_async_request`` and ``anyio.sleep`` between attempts.
 Every pure policy decision (transient-exception set, should-retry-on
 status/method, exponential backoff math, ``Retry-After`` parsing) lives in the
 shared, I/O-free :mod:`honua_sdk._retry_core`.
@@ -9,11 +9,11 @@ shared, I/O-free :mod:`honua_sdk._retry_core`.
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import logging
 from dataclasses import dataclass
 
+import anyio
 import httpx
 
 from ._arguments import retry_count
@@ -268,7 +268,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
             state.budget,
             delay,
         )
-        await asyncio.sleep(delay)
+        await anyio.sleep(delay)
         state.remaining -= 1
         state.attempt += 1
 
@@ -288,7 +288,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
             state.budget,
             delay,
         )
-        await asyncio.sleep(delay)
+        await anyio.sleep(delay)
         state.remaining -= 1
         state.attempt += 1
 

@@ -698,7 +698,7 @@ async def test_async_wait_clamps_poll_delay_to_timeout_deadline() -> None:
         gp = client.geoprocessing()
         with (
             patch("honua_sdk.geoprocessing.time.monotonic", side_effect=[100.0, 100.0, 100.25]),
-            patch("asyncio.sleep", new=sleep),
+            patch("anyio.sleep", new=sleep),
         ):
             terminal = await gp.wait("ajob-deadline", poll_interval=0.5, timeout=0.75)
 

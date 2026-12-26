@@ -11,7 +11,7 @@ The boundary between this module and the two transport modules is::
 
     _retry_core (this module)  -> pure functions, no I/O, no sleep
     _retry                     -> sync I/O dispatch + time.sleep
-    _async_retry               -> async I/O dispatch + asyncio.sleep
+    _async_retry               -> async I/O dispatch + anyio.sleep
 
 After this split, the only meaningful difference between
 ``RetryTransport`` and ``AsyncRetryTransport`` is the choice of

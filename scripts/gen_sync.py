@@ -187,6 +187,8 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # import before the ``asyncio.sleep`` → ``time.sleep`` call rewrite below.
     _rule(r"\bimport asyncio\b", "import time"),
     _rule(r"\basyncio\.sleep\b", "time.sleep"),
+    _rule(r"\bimport anyio\b", "import time"),
+    _rule(r"\banyio\.sleep\b", "time.sleep"),
     # Any other ``asyncio.<attr>`` is unexpected in these facades; map the
     # module defensively so a stray reference becomes a clear sync error
     # rather than a silently-awaited coroutine. (No occurrences today.)

@@ -106,7 +106,7 @@ async def test_async_retries_transient_statuses_and_succeeds(
     async def no_sleep(_s: float) -> None:
         return None
 
-    monkeypatch.setattr("honua_sdk._async_retry.asyncio.sleep", no_sleep)
+    monkeypatch.setattr("honua_sdk._async_retry.anyio.sleep", no_sleep)
     attempts = 0
 
     def handler(_request: httpx.Request) -> httpx.Response:

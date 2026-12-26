@@ -1539,6 +1539,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        statistics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.stream" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1736,6 +1758,28 @@
     <span class="md-ellipsis">
       
         query_all
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        statistics
       
     </span>
   </a>
@@ -2367,6 +2411,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.Source.statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        statistics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.source.Source.stream" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2564,6 +2630,28 @@
     <span class="md-ellipsis">
       
         query_all
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.count" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        count
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.source.AsyncSource.statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        statistics
       
     </span>
   </a>
@@ -3142,6 +3230,42 @@ the last row.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="honua_sdk.source.Source.count" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">count</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.source.Source.count" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the number of matching features using a count-only server request.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.Source.statistics" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">statistics</span><span class="p">(</span><span class="n">stats</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.source.Source.statistics" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Compute typed server-side summary statistics without downloading raw features.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="honua_sdk.source.Source.stream" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">stream</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
@@ -3663,6 +3787,50 @@ capabilities.</p>
     <div class="doc doc-contents ">
 
         <p>Return all normalized features for a canonical source query.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.AsyncSource.count" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">count</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.source.AsyncSource.count" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Async counterpart to :meth:<code>Source.count</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.source.AsyncSource.statistics" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">statistics</span><span class="p">(</span><span class="n">stats</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">group_by</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.source.AsyncSource.statistics" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Async counterpart to :meth:<code>Source.statistics</code>.</p>
 
 
     </div>

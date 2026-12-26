@@ -46,3 +46,36 @@ def _first_present(payload: Mapping[str, Any], *keys: str) -> Any:
         if key in payload:
             return payload[key]
     return None
+
+
+def _first_not_none(payload: Mapping[str, Any], *keys: str) -> Any:
+    """Return the value for the first key present whose value is not ``None``."""
+    for key in keys:
+        candidate = payload.get(key)
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def _non_empty_str(value: Any) -> str | None:
+    """Return *value* when it is a non-empty ``str``, otherwise ``None``."""
+    return value if isinstance(value, str) and value else None
+
+
+def _strict_int(value: Any) -> int | None:
+    """Return *value* when it is an ``int`` (excluding ``bool``), otherwise ``None``."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _str_tuple(value: Any) -> tuple[str, ...]:
+    """Return string items from a non-string/non-bytes sequence, or ``()``."""
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
+
+
+def _non_empty_str_tuple(value: Any) -> tuple[str, ...]:
+    """Return non-empty string items from a non-string/non-bytes sequence, or ``()``."""
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return ()
+    return tuple(item for item in value if isinstance(item, str) and item)

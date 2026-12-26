@@ -14,26 +14,15 @@ from ._page_walk import Continuation, PageReading, row_key_set
 from .auth import AuthProvider, BearerToken
 from .errors import HonuaError
 from .models import ServiceAddress
+from .models._helpers import _non_empty_str as _opt_str
+from .models._helpers import _str_tuple
+from .models._helpers import _strict_int as _opt_int
 
 _EXTENT_PAIR_LEN = 2
 
 
-def _opt_str(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
 def _int_value(value: Any, default: int = 0) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else default
-
-
-def _opt_int(value: Any) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _str_tuple(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list | tuple):
-        return ()
-    return tuple(item for item in value if isinstance(item, str))
 
 
 def _is_coord_pair(pair: Any) -> bool:

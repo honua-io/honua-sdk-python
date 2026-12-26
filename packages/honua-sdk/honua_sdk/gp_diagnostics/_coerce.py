@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from honua_sdk.errors import HonuaError
+from honua_sdk.models._helpers import _strict_int as _optional_int
 
 SCHEMA_ID = "honua.job-diagnostics/v1"
 DEFAULT_EVENT_LIMIT = 50
@@ -78,18 +79,6 @@ def _string_tuple(value: Any) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _optional_int(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
 def _required_count(value: Any) -> int:
     parsed = _optional_int(value)
     return parsed if parsed is not None else 0
-
-
-def _optional_cursor(value: Any) -> str | None:
-    if isinstance(value, str) and value:
-        return value
-    return None

@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk.errors import HonuaError
+from honua_sdk.models._helpers import _non_empty_str as _opt_str
+from honua_sdk.models._helpers import _strict_int as _opt_int
 
 DEFAULT_MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 DEFAULT_MAX_CONTROL_FRAME_BYTES = 64 * 1024
@@ -192,14 +194,6 @@ def _int_tuple(value: Any) -> tuple[int, ...]:
     if not isinstance(value, list):
         return ()
     return tuple(int(item) for item in value if isinstance(item, int) and not isinstance(item, bool))
-
-
-def _opt_str(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _opt_int(value: Any) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _opt_mapping(value: Any) -> Mapping[str, Any] | None:

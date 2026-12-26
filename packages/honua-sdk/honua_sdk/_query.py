@@ -15,6 +15,7 @@ from ._result_crs import _is_crs84, geojson_2008_reference
 from .errors import HonuaCapabilityNotSupportedError
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
+from .models._helpers import _first_not_none as _first_present
 from .models._sources import _service_reference
 
 _CRS_PARAMS = ("outSR", "crs")
@@ -269,14 +270,6 @@ def query_feature_from_mapping(feature: Mapping[str, Any], *, source: str, proto
         raw=dict(feature),
         spatial_reference=geojson_2008_reference(geometry) if isinstance(geometry, Mapping) else None,
     )
-
-
-def _first_present(payload: Mapping[str, Any], *keys: str) -> Any:
-    for key in keys:
-        value = payload.get(key)
-        if value is not None:
-            return value
-    return None
 
 
 def _coerce_total_count(raw_total: Any) -> int | None:

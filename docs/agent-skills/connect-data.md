@@ -84,7 +84,7 @@ from honua_sdk import Pagination, Query, async_connect
 
 async def main() -> None:
     base_url = os.environ.get("HONUA_BASE_URL", "https://demo.honua.io")
-    async with await async_connect(base_url) as client:
+    async with async_connect(base_url) as client:
         parcels = client.layer("maui-parcels", 1)
         page = await parcels.query(
             Query(where="taxacres > 1", pagination=Pagination(limit=5))

@@ -29,9 +29,9 @@ with connect(base_url) as client:
         Query(
             spatial_filter={
                 "geometry": {"x": -156.45, "y": 20.88},
-                "geometryType": "esriGeometryPoint",
-                "spatialRel": "esriSpatialRelIntersects",
-                "inSR": 4326,
+                "geometry_type": "esriGeometryPoint",
+                "relationship": "intersects",
+                "in_sr": 4326,
             },
             include_geometry=False,
         )

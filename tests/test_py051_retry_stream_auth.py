@@ -50,6 +50,39 @@ async def test_ten_concurrent_auth_challenges_trigger_one_refresh() -> None:
     assert all(req.headers["Authorization"] == "Bearer fresh-1" for req in requests)
 
 
+@pytest.mark.anyio
+async def test_non_weakrefable_provider_shares_loop_fallback_lock() -> None:
+    state = {"token": "stale", "refreshes": 0}
+
+    class _SlottedAuth:
+        __slots__ = ()
+
+        def auth_headers(self) -> dict[str, str]:
+            return {"Authorization": f"Bearer {state['token']}"}
+
+        async def refresh(self) -> None:
+            state["refreshes"] += 1
+            await anyio.sleep(0.02)
+            state["token"] = "fresh-slotted"
+
+    provider = _SlottedAuth()
+    trusted = ("https", "gis.example.com", None)
+    requests = [
+        httpx.Request("GET", f"https://gis.example.com/s/{idx}", headers={"Authorization": "Bearer stale"})
+        for idx in range(5)
+    ]
+
+    async def run_one(req: httpx.Request) -> None:
+        await refresh_auth_headers_async(req, trusted_authority=trusted, auth_provider=provider)
+
+    async with anyio.create_task_group() as tg:
+        for req in requests:
+            tg.start_soon(run_one, req)
+
+    assert state["refreshes"] == 1
+    assert all(req.headers["Authorization"] == "Bearer fresh-slotted" for req in requests)
+
+
 class _BodyFailThenOkStream(httpx.SyncByteStream):
     def __init__(self, *, fail: bool) -> None:
         self._fail = fail

@@ -65,34 +65,62 @@ _SYNC_LOCKS_GUARD = threading.Lock()
 _SYNC_FALLBACK_LOCK = threading.Lock()
 _SYNC_LOCKS: weakref.WeakKeyDictionary[Any, threading.Lock] = weakref.WeakKeyDictionary()
 _ASYNC_LOCKS_GUARD = threading.Lock()
-_ASYNC_LOCKS: weakref.WeakKeyDictionary[Any, tuple[int, anyio.Lock]] = weakref.WeakKeyDictionary()
+_ASYNC_LOCKS: weakref.WeakKeyDictionary[Any, tuple[weakref.ReferenceType[Any] | None, anyio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+_ASYNC_FALLBACK_LOCKS: dict[int, tuple[weakref.ReferenceType[Any], anyio.Lock]] = {}
 
 
 def _sync_lock_for(provider: AuthProvider) -> threading.Lock:
     with _SYNC_LOCKS_GUARD:
-        lock = _SYNC_LOCKS.get(provider)
-        if lock is None:
-            try:
+        try:
+            lock = _SYNC_LOCKS.get(provider)
+            if lock is None:
                 lock = threading.Lock()
                 _SYNC_LOCKS[provider] = lock
-            except TypeError:
-                return _SYNC_FALLBACK_LOCK
-        return lock
+            return lock
+        except TypeError:
+            return _SYNC_FALLBACK_LOCK
+
+
+def _weak_loop_ref(native: Any) -> weakref.ReferenceType[Any] | None:
+    try:
+        return weakref.ref(native)
+    except TypeError:
+        return None
+
+
+def _async_fallback_lock(native: Any) -> anyio.Lock:
+    loop_ref = _weak_loop_ref(native)
+    if loop_ref is None:
+        return anyio.Lock()
+    key = id(native)
+    entry = _ASYNC_FALLBACK_LOCKS.get(key)
+    if entry is not None and entry[0]() is native:
+        return entry[1]
+    lock = anyio.Lock()
+    # Prune dead loop references to keep the fallback table bounded.
+    for stale_key in [k for k, (ref, _lk) in _ASYNC_FALLBACK_LOCKS.items() if ref() is None]:
+        del _ASYNC_FALLBACK_LOCKS[stale_key]
+    _ASYNC_FALLBACK_LOCKS[key] = (loop_ref, lock)
+    return lock
 
 
 def _async_lock_for(provider: AuthProvider) -> anyio.Lock:
-    token = anyio.lowlevel.current_token()
-    native = token.native_token
+    native = anyio.lowlevel.current_token().native_token
     with _ASYNC_LOCKS_GUARD:
-        entry = _ASYNC_LOCKS.get(provider)
-        if entry is not None and entry[0] == id(native):
-            return entry[1]
-        lock = anyio.Lock()
         try:
-            _ASYNC_LOCKS[provider] = (id(native), lock)
+            entry = _ASYNC_LOCKS.get(provider)
+            if entry is not None and entry[0] is not None and entry[0]() is native:
+                return entry[1]
+            loop_ref = _weak_loop_ref(native)
+            if loop_ref is None:
+                return anyio.Lock()
+            lock = anyio.Lock()
+            _ASYNC_LOCKS[provider] = (loop_ref, lock)
+            return lock
         except TypeError:
-            return anyio.Lock()
-        return lock
+            return _async_fallback_lock(native)
 
 
 def _invoke_provider_refresh(auth_provider: AuthProvider, rejected: str | None) -> bool:

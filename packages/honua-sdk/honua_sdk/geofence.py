@@ -160,12 +160,12 @@ class GeofenceRuleSpec:
     @classmethod
     def enter(cls, target: tuple[str, int, str], *, zone_id: int | None = None, **options: Any) -> GeofenceRuleSpec:
         """Build an ``alerts.enter`` rule for ``(service_id, layer_id, rule_name)``."""
-        return cls._build(target, "geofence_enter", zone_id=zone_id, conditions={}, options=options)
+        return cls._build(target, ("geofence_enter", zone_id, {}), options)
 
     @classmethod
     def exit(cls, target: tuple[str, int, str], *, zone_id: int | None = None, **options: Any) -> GeofenceRuleSpec:
         """Build an ``alerts.exit`` rule for ``(service_id, layer_id, rule_name)``."""
-        return cls._build(target, "geofence_exit", zone_id=zone_id, conditions={}, options=options)
+        return cls._build(target, ("geofence_exit", zone_id, {}), options)
 
     @classmethod
     def dwell(
@@ -179,25 +179,17 @@ class GeofenceRuleSpec:
         """Build a dwell rule firing after ``dwell_seconds`` inside the zone."""
         if not math.isfinite(dwell_seconds) or dwell_seconds <= 0:
             raise ValueError("dwell_seconds must be a positive finite number.")
-        return cls._build(
-            target,
-            "geofence_dwell",
-            zone_id=zone_id,
-            conditions={"dwellSeconds": float(dwell_seconds)},
-            options=options,
-        )
+        return cls._build(target, ("geofence_dwell", zone_id, {"dwellSeconds": float(dwell_seconds)}), options)
 
     @classmethod
     def _build(
         cls,
         target: tuple[str, int, str],
-        trigger_type: str,
-        *,
-        zone_id: int | None,
-        conditions: Mapping[str, Any],
+        rule_spec: tuple[str, int | None, Mapping[str, Any]],
         options: Mapping[str, Any],
     ) -> GeofenceRuleSpec:
         service_id, layer_id, rule_name = target
+        trigger_type, zone_id, conditions = rule_spec
         allowed = {"cooldown_seconds", "severity", "channels", "is_active"}
         unexpected = sorted(set(options) - allowed)
         if unexpected:

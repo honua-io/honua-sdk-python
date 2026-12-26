@@ -1,4 +1,4 @@
-"""Contract tests verifying GP analytics helpers match server BuiltInProcessCatalog specs (#698)."""
+"""Contract tests verifying GP analytics helpers match server BuiltInProcessCatalog specs."""
 
 from __future__ import annotations
 

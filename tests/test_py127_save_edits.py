@@ -12,7 +12,7 @@ import pytest
 from shapely.geometry import Point
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
-from honua_sdk._geodataframe_diff import diff_geodataframes
+from honua_sdk._geodataframe_diff import _values_equal, diff_geodataframes
 
 
 def _frame(rows: list[dict[str, Any]], *, id_field: str = "OBJECTID") -> gpd.GeoDataFrame:
@@ -142,3 +142,25 @@ async def test_async_save_edits_and_validation() -> None:
 
     assert len(results) == 1
     assert results[0].update_results[0].object_id == 10
+
+
+def test_diff_rejects_fractional_ids_distinguishes_containers_and_bools_and_validates_kwargs() -> None:
+    assert not _values_equal([None], None)
+    assert not _values_equal(0, False)
+    assert not _values_equal(1, True)
+    assert _values_equal(float("nan"), float("nan"))
+
+    original = _frame([{"OBJECTID": 1, "name": "a", "geometry": Point(0, 0)}])
+    bad_id = _frame([{"OBJECTID": 1.5, "name": "a", "geometry": Point(0, 0)}])
+    with pytest.raises(ValueError, match="must hold integers"):
+        diff_geodataframes(original, bad_id, id_field="OBJECTID")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("No request should be sent")
+
+    with HonuaClient("https://gis.example.test", transport=httpx.MockTransport(handler)) as client:
+        layer = client.layer("parcels", 0)
+        with pytest.raises(TypeError, match="unexpected keyword argument 'batchSize'"):
+            layer.save_edits(original, original, batchSize=10)
+        with pytest.raises(ValueError, match="positive integer"):
+            layer.save_edits(original, original, batch_size=0)

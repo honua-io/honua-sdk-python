@@ -27,11 +27,18 @@ class FrameChanges:
         return not (self.adds or self.updates or self.deletes)
 
 
+_ALLOWED_SAVE_OPTIONS = frozenset(
+    {"id_field", "batch_size", "rollback_on_failure", "idempotency_key", "timeout", "extra_headers"}
+)
+
+
 def _is_missing_id(value: Any) -> bool:
     if value is None:
         return True
-    if isinstance(value, float) and math.isnan(value):
-        return True
+    if isinstance(value, float):
+        return math.isnan(value)
+    if isinstance(value, (int, bool, str, bytes, Mapping, list, tuple, set)):
+        return False
     try:
         import pandas as pd  # noqa: PLC0415 -- optional dependency
 
@@ -45,7 +52,9 @@ def _normalize_id(value: Any, id_field: str) -> int:
         raise ValueError(f"Object ID column {id_field!r} must hold integers, got {value!r}.")
     if isinstance(value, int):
         return value
-    if isinstance(value, float) and value.is_integer():
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise ValueError(f"Object ID column {id_field!r} must hold integers, got {value!r}.")
         return int(value)
     try:
         return int(value)
@@ -56,6 +65,8 @@ def _normalize_id(value: Any, id_field: str) -> int:
 def _values_equal(left: Any, right: Any) -> bool:
     if left is right:
         return True
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
     if _is_missing_id(left) and _is_missing_id(right):
         return True
     if isinstance(left, Mapping) and isinstance(right, Mapping):
@@ -150,17 +161,28 @@ def _batch_options(options: Mapping[str, Any], index: int, total: int) -> dict[s
     return common
 
 
+def _validate_save_options(options: Mapping[str, Any]) -> int:
+    unexpected = sorted(set(options) - _ALLOWED_SAVE_OPTIONS)
+    if unexpected:
+        raise TypeError(f"save_edits() got an unexpected keyword argument {unexpected[0]!r}")
+    batch_size = options.get("batch_size", 500)
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
+        raise ValueError(f"batch_size must be a positive integer; got {batch_size!r}.")
+    return batch_size
+
+
 def save_edits_sync(
     source: Any,
     frames: tuple[gpd.GeoDataFrame, gpd.GeoDataFrame],
     options: Mapping[str, Any],
 ) -> tuple[ApplyEditsResult, ...]:
     """Diff *(original, edited)* and send only changed rows via ``source.apply_edits`` in batches."""
+    batch_size = _validate_save_options(options)
     original, edited = frames
     changes = diff_geodataframes(original, edited, id_field=options.get("id_field"))
     if changes.is_empty:
         return ()
-    batches = _chunk_edits(changes, options.get("batch_size", 500))
+    batches = _chunk_edits(changes, batch_size)
     return tuple(
         source.apply_edits(**batch, **_batch_options(options, idx, len(batches)))
         for idx, batch in enumerate(batches)
@@ -173,11 +195,12 @@ async def save_edits_async(
     options: Mapping[str, Any],
 ) -> tuple[ApplyEditsResult, ...]:
     """Async counterpart to :func:`save_edits_sync`."""
+    batch_size = _validate_save_options(options)
     original, edited = frames
     changes = diff_geodataframes(original, edited, id_field=options.get("id_field"))
     if changes.is_empty:
         return ()
-    batches = _chunk_edits(changes, options.get("batch_size", 500))
+    batches = _chunk_edits(changes, batch_size)
     return tuple(
         [
             await source.apply_edits(**batch, **_batch_options(options, idx, len(batches)))

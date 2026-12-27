@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import os
-
-from eval.process_rules import published_rules, rules
+import sys
+from pathlib import Path
 
 from honua_sdk import HonuaClient
+
+_PACKAGE_ROOT = str(Path(__file__).resolve().parents[2])
+if _PACKAGE_ROOT not in sys.path:
+    sys.path.insert(0, _PACKAGE_ROOT)
+
+from eval.process_rules import published_rules, rules  # noqa: E402
 
 
 def test_the_recorded_process_rules_are_the_ones_of_the_server() -> None:

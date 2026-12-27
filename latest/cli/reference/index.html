@@ -2051,8 +2051,9 @@ Proposals come from the agent surface (the MCP <code>honua_publish_service</code
 for a governed principal). The server has no REST call for submitting one, so
 the CLI has no submit command.</p>
 <h2 id="honua-admin-and-other-javascript-cli-commands"><code>honua admin</code> and other JavaScript CLI commands<a class="headerlink" href="#honua-admin-and-other-javascript-cli-commands" title="Permanent link">&para;</a></h2>
-<p>These commands are implemented only by the <code>@honua/sdk-js</code> command line, and
-<code>honua</code> forwards them to it with the same arguments and environment:</p>
+<p>These commands are implemented only by the legacy <code>@honua/sdk-js</code> (0.x) command
+line (not <code>@honua/sdk</code> 1.x, which ships only <code>honua-skills</code>), and <code>honua</code>
+forwards them to it with the same arguments and environment:</p>
 <p><code>admin</code>, <code>connection</code>, <code>explain</code>, <code>geocode</code>, <code>import</code>, <code>login</code>, <code>logout</code>,
 <code>map</code>, <code>stac</code>, <code>studio</code>, <code>tiles</code>, <code>whoami</code>.</p>
 <p><code>honua</code> looks for that CLI in two places:</p>

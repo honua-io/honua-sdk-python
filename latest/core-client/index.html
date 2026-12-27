@@ -1958,15 +1958,10 @@ protocol or feature name:</p>
         <span class="n">services</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">list_service_summaries</span><span class="p">()</span>
 </code></pre></div>
 <blockquote>
-<p><strong>Today this always takes the fallback path.</strong> <code>capabilities()</code> requests
-<code>/api/v1/capabilities</code>, which no Honua server exposes - the server maps only
-<code>/api/v1/capabilities/manifest</code> - so the call 404s and degrades to readiness plus
-GeoServices catalog discovery. You still get a <code>DataPlaneCapabilities</code>, but its
-<code>features</code> are inferred rather than declared, and <code>supports()</code> answers from what the
-catalog implies. Tracked in
-<a href="https://github.com/honua-io/honua-sdk-python/issues/237">honua-sdk-python#237</a>; until
-it lands, read <code>GET /api/v1/capabilities/manifest</code> directly when you need the
-declared manifest.</p>
+<p><strong>Fallback probe note:</strong> <code>capabilities()</code> probes <code>/api/v1/capabilities</code> first;
+when a server returns <code>404</code>, it requests <code>/api/v1/capabilities/manifest</code> and
+merges the declared manifest with readiness and GeoServices catalog discovery
+(falling back to discovery alone if the manifest also returns <code>404</code>).</p>
 </blockquote>
 <h2 id="front-door-connect-layer-collection">Front Door (<code>connect</code>, <code>layer</code>, <code>collection</code>)<a class="headerlink" href="#front-door-connect-layer-collection" title="Permanent link">&para;</a></h2>
 <p>Use <code>connect()</code> / <code>async_connect()</code> to probe server capabilities and return a
@@ -2255,8 +2250,9 @@ back as attributes.</p>
 <li><code>message</code></li>
 <li><code>body</code>, when the server response body can be parsed or decoded</li>
 </ul>
-<p>Transport failures such as DNS, TLS, or connection errors are normalized to
-<code>HonuaHttpError</code> with <code>status_code == 0</code>.</p>
+<p>Transport failures such as DNS, TLS, or connection errors raise
+<code>HonuaTransportError</code>, and request timeouts raise <code>HonuaTimeoutError</code> (a
+subclass of <code>HonuaTransportError</code>). Neither is a <code>HonuaHttpError</code>.</p>
 <p>Clients retry transient responses through the shared retry transport. Retry is
 limited to <code>429</code>, <code>502</code>, and <code>503</code>, with <code>Retry-After</code> support when the server
 provides it. Auth failures such as <code>401</code> and <code>403</code> are not retried; refresh or

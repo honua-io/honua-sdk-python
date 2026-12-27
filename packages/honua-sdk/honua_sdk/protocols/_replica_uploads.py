@@ -65,6 +65,8 @@ def next_upload_edits(
     It holds one edit per feature, because the server applies all adds, then all
     updates, then all deletes of a request.
     """
+    if isinstance(max_edits, bool) or not isinstance(max_edits, int) or max_edits < 1:
+        raise ValueError("max_edits must be a positive integer.")
     batch: list[PendingLocalEdit] = []
     touched: set[int] = set()
     for edit in pending:

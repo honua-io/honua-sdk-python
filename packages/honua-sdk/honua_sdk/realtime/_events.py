@@ -227,8 +227,17 @@ def parse_stream_frame(
     return parser(payload)
 
 
+def _frame_int(payload: Mapping[str, Any], key: str, default: int = 0) -> int:
+    if key not in payload:
+        return default
+    value = payload[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FeatureStreamError("invalid-frame", f"FeatureStream frame field {key!r} must be an integer.")
+    return value
+
+
 def _parse_feature_change(payload: Mapping[str, Any]) -> FeatureChangeEvent:
-    cursor = int(payload.get("cursor", 0))
+    cursor = _frame_int(payload, "cursor")
     resume_cursor = _opt_str(payload.get("resumeCursor")) or f"features:{cursor}"
     return FeatureChangeEvent(
         event_id=str(payload.get("eventId", "")),
@@ -237,9 +246,9 @@ def _parse_feature_change(payload: Mapping[str, Any]) -> FeatureChangeEvent:
         sequence=_opt_int(payload.get("sequence")),
         timestamp=str(payload.get("timestamp", "")),
         service_id=str(payload.get("serviceId", "")),
-        layer_id=int(payload.get("layerId", 0)),
+        layer_id=_frame_int(payload, "layerId"),
         feature_id=str(payload.get("featureId", "")),
-        object_id=int(payload.get("objectId", 0)),
+        object_id=_frame_int(payload, "objectId"),
         operation=str(payload.get("operation", "")),
         protocol=str(payload.get("protocol", "")),
         request_id=str(payload.get("requestId", "")),
@@ -288,8 +297,8 @@ def _parse_snapshot_begin(payload: Mapping[str, Any]) -> SnapshotBeginEvent:
     return SnapshotBeginEvent(
         snapshot_id=str(payload.get("snapshotId", "")),
         subscription_id=str(payload.get("subscriptionId", "")),
-        sequence=int(payload.get("sequence", 0)),
-        cursor=int(payload.get("cursor", 0)),
+        sequence=_frame_int(payload, "sequence"),
+        cursor=_frame_int(payload, "cursor"),
         reason=str(payload.get("reason", "")),
         layer_ids=_int_tuple(payload.get("layerIds")),
         service_id=_opt_str(payload.get("serviceId")),
@@ -301,12 +310,12 @@ def _parse_snapshot_feature(payload: Mapping[str, Any]) -> SnapshotFeatureEvent:
     return SnapshotFeatureEvent(
         snapshot_id=str(payload.get("snapshotId", "")),
         subscription_id=str(payload.get("subscriptionId", "")),
-        sequence=int(payload.get("sequence", 0)),
-        cursor=int(payload.get("cursor", 0)),
+        sequence=_frame_int(payload, "sequence"),
+        cursor=_frame_int(payload, "cursor"),
         service_id=str(payload.get("serviceId", "")),
-        layer_id=int(payload.get("layerId", 0)),
+        layer_id=_frame_int(payload, "layerId"),
         feature_id=str(payload.get("featureId", "")),
-        object_id=int(payload.get("objectId", 0)),
+        object_id=_frame_int(payload, "objectId"),
         geometry=_opt_mapping(payload.get("geometry")),
         geometry_crs=_opt_str(payload.get("geometryCrs")),
         attributes=_opt_mapping(payload.get("attributes")),
@@ -317,10 +326,10 @@ def _parse_snapshot_end(payload: Mapping[str, Any]) -> SnapshotEndEvent:
     return SnapshotEndEvent(
         snapshot_id=str(payload.get("snapshotId", "")),
         subscription_id=str(payload.get("subscriptionId", "")),
-        sequence=int(payload.get("sequence", 0)),
-        cursor=int(payload.get("cursor", 0)),
+        sequence=_frame_int(payload, "sequence"),
+        cursor=_frame_int(payload, "cursor"),
         resume_cursor=_opt_str(payload.get("resumeCursor")),
-        feature_count=int(payload.get("featureCount", 0)),
+        feature_count=_frame_int(payload, "featureCount"),
         complete=bool(payload.get("complete", False)),
     )
 
@@ -335,14 +344,14 @@ def _parse_snapshot(payload: Mapping[str, Any]) -> SnapshotEvent:
     return SnapshotEvent(
         snapshot_id=str(payload.get("snapshotId", "")),
         subscription_id=str(payload.get("subscriptionId", "")),
-        sequence=int(payload.get("sequence", 0)),
-        cursor=int(payload.get("cursor", 0)),
+        sequence=_frame_int(payload, "sequence"),
+        cursor=_frame_int(payload, "cursor"),
         resume_cursor=_opt_str(payload.get("resumeCursor")),
         reason=str(payload.get("reason", "")),
         replace=bool(payload.get("replace", True)),
         service_id=_opt_str(payload.get("serviceId")),
         layer_ids=_int_tuple(payload.get("layerIds")),
-        feature_count=int(payload.get("featureCount", len(features))),
+        feature_count=_frame_int(payload, "featureCount", len(features)),
         complete=bool(payload.get("complete", False)),
         features=features,
         timestamp=str(payload.get("timestamp", "")),

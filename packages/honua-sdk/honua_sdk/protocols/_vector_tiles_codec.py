@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -39,6 +40,8 @@ def resolve_vector_tile_service_path(service_id: str | ServiceAddress, base_url:
 
 def validate_vector_tile_coord(coord: VectorTileCoord) -> VectorTileCoord:
     """Validate WebMercatorQuad tile coordinates ``(z, x, y)``."""
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (coord.z, coord.x, coord.y)):
+        raise HonuaVectorTileError("Vector tile coordinates (z, x, y) must be integers.")
     if coord.z < 0 or coord.z > _MAX_TILE_ZOOM:
         raise HonuaVectorTileError(f"Invalid tile zoom z={coord.z}.")
     limit = 1 << coord.z
@@ -82,7 +85,7 @@ def build_style_resource_path(base_path: str, resource_path: str) -> str:
 def build_sprite_path(base_path: str, sprite_resource: str) -> str:
     """Build ``/resources/sprites/{spriteResource}``."""
     cleaned = sprite_resource.strip()
-    if not cleaned or "/" in cleaned or cleaned in {".", ".."}:
+    if not cleaned or "/" in cleaned or "\\" in cleaned or cleaned in {".", ".."}:
         raise HonuaVectorTileError("sprite_resource must be a single filename such as 'sprite.json'.")
     return f"{base_path}/resources/sprites/{encode_path_segment(cleaned)}"
 
@@ -110,6 +113,13 @@ def _parse_spatial_reference(raw: Any) -> VectorTileSpatialReference | None:
     return VectorTileSpatialReference(wkid=wkid, latest_wkid=opt_int(raw, "latestWkid", err))
 
 
+def _finite_float(raw: Mapping[str, Any], key: str, default: float = 0.0) -> float:
+    value = raw.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise HonuaVectorTileError(f"Expected finite numeric field {key!r} in VectorTileServer response.")
+    return float(value)
+
+
 def _parse_extent(raw: Any) -> VectorTileExtent | None:
     if not isinstance(raw, Mapping):
         return None
@@ -117,10 +127,10 @@ def _parse_extent(raw: Any) -> VectorTileExtent | None:
     if sr is None:
         return None
     return VectorTileExtent(
-        xmin=float(raw.get("xmin", 0.0)),
-        ymin=float(raw.get("ymin", 0.0)),
-        xmax=float(raw.get("xmax", 0.0)),
-        ymax=float(raw.get("ymax", 0.0)),
+        xmin=_finite_float(raw, "xmin"),
+        ymin=_finite_float(raw, "ymin"),
+        xmax=_finite_float(raw, "xmax"),
+        ymax=_finite_float(raw, "ymax"),
         spatial_reference=sr,
     )
 
@@ -131,16 +141,16 @@ def _parse_tile_info(raw: Any) -> VectorTileInfo | None:
     err = HonuaVectorTileError
     origin_raw = raw.get("origin")
     origin = (
-        VectorTileOrigin(x=float(origin_raw.get("x", 0.0)), y=float(origin_raw.get("y", 0.0)))
+        VectorTileOrigin(x=_finite_float(origin_raw, "x"), y=_finite_float(origin_raw, "y"))
         if isinstance(origin_raw, Mapping)
         else None
     )
     lods_raw = raw.get("lods", ())
     lods = tuple(
         VectorTileLod(
-            level=int(item.get("level", 0)),
-            resolution=float(item.get("resolution", 0.0)),
-            scale=float(item.get("scale", 0.0)),
+            level=opt_int(item, "level", err) or 0,
+            resolution=_finite_float(item, "resolution"),
+            scale=_finite_float(item, "scale"),
         )
         for item in (lods_raw if isinstance(lods_raw, Sequence) else ())
         if isinstance(item, Mapping)

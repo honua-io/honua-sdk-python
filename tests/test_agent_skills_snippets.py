@@ -22,6 +22,83 @@ SKILL_FILES = (
 PYTHON_FENCE_RE = re.compile(r"```python\n(.*?)```", re.DOTALL)
 
 
+_STATIC_GET_RESPONSES: dict[str, dict[str, Any]] = {
+    "/api/v1/capabilities": {
+        "serverVersion": "1.0.0",
+        "protocols": ["geoservices-feature-service", "ogc-features", "ogc-processes"],
+        "features": {"ogcProcesses": True, "geoservices": True},
+    },
+    "/rest/services": {
+        "services": [{"name": "maui-parcels", "type": "FeatureServer"}],
+    },
+    "/rest/services/maui-parcels/FeatureServer": {
+        "layers": [{"id": 1, "name": "Parcels", "geometryType": "esriGeometryPolygon"}],
+        "tables": [],
+    },
+    "/rest/services/maui-parcels/FeatureServer/1": {
+        "id": 1,
+        "name": "Parcels",
+        "geometryType": "esriGeometryPolygon",
+        "objectIdField": "objectid",
+        "fields": [
+            {"name": "objectid", "type": "esriFieldTypeOID"},
+            {"name": "tmk_txt", "type": "esriFieldTypeString"},
+            {"name": "taxacres", "type": "esriFieldTypeDouble"},
+            {"name": "zone_code", "type": "esriFieldTypeString"},
+        ],
+        "extent": {
+            "xmin": -156.7,
+            "ymin": 20.5,
+            "xmax": -156.0,
+            "ymax": 21.1,
+            "spatialReference": {"wkid": 4326},
+        },
+    },
+    "/ogc/processes/geometry.buffer": {"id": "geometry.buffer", "title": "Buffer"},
+    "/ogc/jobs/job-1": {"jobID": "job-1", "status": "successful"},
+    "/ogc/jobs/job-1/results": {"buffered": {"type": "FeatureCollection", "features": []}},
+}
+
+
+def _layer_query_payload(params: dict[str, list[str]]) -> dict[str, Any]:
+    if params.get("returnCountOnly") == ["true"]:
+        return {"count": 2}
+    if "outStatistics" in params:
+        return {
+            "features": [
+                {"attributes": {"zone_code": "R-1", "total_acres": 3.5, "parcel_count": 2, "total": 3.5}},
+            ]
+        }
+    return {
+        "objectIdFieldName": "objectid",
+        "geometryType": "esriGeometryPolygon",
+        "spatialReference": {"wkid": 4326},
+        "features": [
+            {"attributes": {"objectid": 1, "tmk_txt": "237004006", "taxacres": 1.5, "zone_code": "R-1"}},
+            {"attributes": {"objectid": 2, "tmk_txt": "237004007", "taxacres": 2.0, "zone_code": "R-1"}},
+        ],
+        "exceededTransferLimit": False,
+    }
+
+
+def _ogc_items_payload(params: dict[str, list[str]]) -> dict[str, Any]:
+    filter_val = params.get("filter", [""])[0]
+    assert "taxacres > 1" in filter_val
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "1",
+                "properties": {"tmk_txt": "237004006", "taxacres": 1.5},
+                "geometry": None,
+            }
+        ],
+        "numberMatched": 1,
+        "numberReturned": 1,
+    }
+
+
 class _MockHonuaHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -39,110 +116,16 @@ class _MockHonuaHandler(BaseHTTPRequestHandler):
         params = parse_qs(parsed.query)
         path = parsed.path
 
-        if path == "/api/v1/capabilities":
-            self._send_json(
-                200,
-                {
-                    "serverVersion": "1.0.0",
-                    "protocols": ["geoservices-feature-service", "ogc-features", "ogc-processes"],
-                    "features": {"ogcProcesses": True, "geoservices": True},
-                },
-            )
-            return
-
-        if path == "/rest/services":
-            self._send_json(200, {"services": [{"name": "maui-parcels", "type": "FeatureServer"}]})
-            return
-
-        if path == "/rest/services/maui-parcels/FeatureServer":
-            self._send_json(
-                200,
-                {
-                    "layers": [{"id": 1, "name": "Parcels", "geometryType": "esriGeometryPolygon"}],
-                    "tables": [],
-                },
-            )
-            return
-
-        if path == "/rest/services/maui-parcels/FeatureServer/1":
-            self._send_json(
-                200,
-                {
-                    "id": 1,
-                    "name": "Parcels",
-                    "geometryType": "esriGeometryPolygon",
-                    "objectIdField": "objectid",
-                    "fields": [
-                        {"name": "objectid", "type": "esriFieldTypeOID"},
-                        {"name": "tmk_txt", "type": "esriFieldTypeString"},
-                        {"name": "taxacres", "type": "esriFieldTypeDouble"},
-                        {"name": "zone_code", "type": "esriFieldTypeString"},
-                    ],
-                    "extent": {"xmin": -156.7, "ymin": 20.5, "xmax": -156.0, "ymax": 21.1, "spatialReference": {"wkid": 4326}},
-                },
-            )
+        if path in _STATIC_GET_RESPONSES:
+            self._send_json(200, _STATIC_GET_RESPONSES[path])
             return
 
         if path == "/rest/services/maui-parcels/FeatureServer/1/query":
-            if params.get("returnCountOnly") == ["true"]:
-                self._send_json(200, {"count": 2})
-                return
-            if "outStatistics" in params:
-                self._send_json(
-                    200,
-                    {
-                        "features": [
-                            {"attributes": {"zone_code": "R-1", "total_acres": 3.5, "parcel_count": 2, "total": 3.5}},
-                        ]
-                    },
-                )
-                return
-            self._send_json(
-                200,
-                {
-                    "objectIdFieldName": "objectid",
-                    "geometryType": "esriGeometryPolygon",
-                    "spatialReference": {"wkid": 4326},
-                    "features": [
-                        {"attributes": {"objectid": 1, "tmk_txt": "237004006", "taxacres": 1.5, "zone_code": "R-1"}},
-                        {"attributes": {"objectid": 2, "tmk_txt": "237004007", "taxacres": 2.0, "zone_code": "R-1"}},
-                    ],
-                    "exceededTransferLimit": False,
-                },
-            )
+            self._send_json(200, _layer_query_payload(params))
             return
 
         if path == "/ogc/features/collections/maui-parcels/items":
-            filter_val = params.get("filter", [""])[0]
-            assert "taxacres > 1" in filter_val
-            self._send_json(
-                200,
-                {
-                    "type": "FeatureCollection",
-                    "features": [
-                        {
-                            "type": "Feature",
-                            "id": "1",
-                            "properties": {"tmk_txt": "237004006", "taxacres": 1.5},
-                            "geometry": None,
-                        }
-                    ],
-                    "numberMatched": 1,
-                    "numberReturned": 1,
-                },
-            )
-            return
-
-        if path == "/ogc/processes/geometry.buffer":
-            self._send_json(200, {"id": "geometry.buffer", "title": "Buffer"})
-            return
-
-        if path == "/ogc/jobs/job-1":
-            self._send_json(200, {"jobID": "job-1", "status": "successful"})
-            return
-
-        if path == "/ogc/jobs/job-1/results":
-            self._send_json(200, {"buffered": {"type": "FeatureCollection", "features": []}})
+            self._send_json(200, _ogc_items_payload(params))
             return
 
         self._send_json(404, {"error": f"Unhandled path: {path}"})

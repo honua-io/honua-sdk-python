@@ -409,3 +409,123 @@ def test_geometry_only_arrow_projection_keeps_rows_and_response_crs() -> None:
     frame = arrow_to_geodataframe(table)
     assert frame.geometry[0].x == 123 and frame.geometry[1] is None
     assert frame.crs.to_epsg() == 3857
+
+
+def test_geoparquet_v2_geo_metadata_defaults_crs84() -> None:
+    import io
+
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    gpd = pytest.importorskip("geopandas")
+    shapely = pytest.importorskip("shapely")
+    from shapely.geometry import Point
+
+    from honua_sdk.geopandas import parquet_to_geodataframe
+
+    pt_wkb = shapely.to_wkb(Point(-157.85, 21.30))
+    v2_geo_meta = {
+        "version": "2.0.0",
+        "primary_column": "geom",
+        "columns": {"geom": {"encoding": "WKB", "geometry_types": ["Point"]}},
+    }
+    v2_table = pa.table(
+        [pa.array([1], type=pa.int64()), pa.array([pt_wkb], type=pa.binary())],
+        schema=pa.schema(
+            [pa.field("id", pa.int64()), pa.field("geom", pa.binary())],
+            metadata={b"geo": json.dumps(v2_geo_meta).encode("utf-8")},
+        ),
+    )
+    buf_v2 = io.BytesIO()
+    pq.write_table(v2_table, buf_v2)
+    gdf_v2 = parquet_to_geodataframe(buf_v2.getvalue())
+    assert isinstance(gdf_v2, gpd.GeoDataFrame)
+    assert gdf_v2.geometry.name == "geom"
+    assert gdf_v2.crs.to_epsg() == 4326
+    assert gdf_v2.geometry.iloc[0].geom_type == "Point"
+
+
+def test_geoparquet_v2_native_extension_types() -> None:
+    pa = pytest.importorskip("pyarrow")
+    shapely = pytest.importorskip("shapely")
+    from shapely.geometry import Point
+
+    from honua_sdk.geopandas import arrow_to_geodataframe
+
+    pt_wkb = shapely.to_wkb(Point(-157.85, 21.30))
+    for ext_name, ext_meta, expected_epsg in (
+        (b"parquet.geometry", json.dumps({"crs": "EPSG:3857"}).encode("utf-8"), 3857),
+        (b"parquet.geography", json.dumps({"algorithm": "spherical"}).encode("utf-8"), 4326),
+        (
+            b"arrow.parquet.geometry",
+            json.dumps({"crs": json.dumps({"id": {"authority": "EPSG", "code": 3857}})}).encode("utf-8"),
+            3857,
+        ),
+    ):
+        native_schema = pa.schema(
+            [
+                pa.field("id", pa.int64()),
+                pa.field(
+                    "location",
+                    pa.binary(),
+                    metadata={b"ARROW:extension:name": ext_name, b"ARROW:extension:metadata": ext_meta},
+                ),
+            ]
+        )
+        native_table = pa.table([pa.array([7], type=pa.int64()), pa.array([pt_wkb], type=pa.binary())], schema=native_schema)
+        assert native_table.schema.metadata is None
+        gdf_native = arrow_to_geodataframe(native_table)
+        assert gdf_native.geometry.name == "location"
+        assert gdf_native.crs is not None
+        assert gdf_native.crs.to_epsg() == expected_epsg
+        assert gdf_native.geometry.iloc[0].geom_type == "Point"
+
+
+def test_geoparquet_v2_native_parquet_logical_geometry_without_geo_metadata() -> None:
+    import io
+
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    pytest.importorskip("geopandas")
+    shapely = pytest.importorskip("shapely")
+    from shapely.geometry import Point
+
+    from honua_sdk.geopandas import parquet_to_geodataframe
+
+    class _WkbGeometryExt(pa.ExtensionType):  # type: ignore[misc]
+        def __init__(self, metadata_json: str) -> None:
+            self._metadata_json = metadata_json
+            super().__init__(pa.binary(), "geoarrow.wkb")
+
+        def __arrow_ext_serialize__(self) -> bytes:
+            return self._metadata_json.encode("utf-8")
+
+        @classmethod
+        def __arrow_ext_deserialize__(cls, _storage_type: Any, serialized: bytes) -> _WkbGeometryExt:
+            return cls(serialized.decode("utf-8"))
+
+    ext_type = _WkbGeometryExt(json.dumps({"crs": "EPSG:3857"}))
+    wkb_bytes = shapely.to_wkb(Point(1000.0, 2000.0))
+    geom_arr = pa.ExtensionArray.from_storage(ext_type, pa.array([wkb_bytes], type=pa.binary()))
+    source_table = pa.table({"id": pa.array([1], type=pa.int64()), "shape": geom_arr})
+
+    # Write with store_schema=False so the Parquet file carries ONLY the native Parquet
+    # GEOMETRY logical type — zero 'geo' metadata and zero 'ARROW:schema' metadata.
+    buf = io.BytesIO()
+    pq.write_table(source_table, buf, store_schema=False)
+    raw_parquet = buf.getvalue()
+
+    pf = pq.ParquetFile(io.BytesIO(raw_parquet))
+    if getattr(pf.schema.column(1).logical_type, "type", None) != "GEOMETRY":
+        pytest.skip("Installed PyArrow does not write Parquet-native GEOMETRY logical types")
+    assert pf.metadata.metadata is None
+
+    decoded_table = decode_parquet(raw_parquet)
+    shape_meta = decoded_table.schema.field("shape").metadata
+    assert shape_meta is not None
+    assert shape_meta[b"ARROW:extension:name"] == b"parquet.geometry"
+
+    gdf = parquet_to_geodataframe(raw_parquet)
+    assert gdf.geometry.name == "shape"
+    assert gdf.crs is not None
+    assert gdf.crs.to_epsg() == 3857
+    assert gdf.geometry.iloc[0].geom_type == "Point"

@@ -33,6 +33,64 @@ _DUCKDB_INSTALL_MESSAGE = (
     "Install it with:  pip install 'honua-sdk[analytics]'"
 )
 _ARROW_FILE_MAGIC = b"ARROW1"
+_PARQUET_NATIVE_LOGICAL_EXTENSIONS: dict[str, bytes] = {
+    "GEOMETRY": b"parquet.geometry",
+    "GEOGRAPHY": b"parquet.geography",
+}
+
+
+def _parquet_logical_extension_metadata(logical_type: Any) -> bytes:
+    """Serialize Parquet-native ``GEOMETRY``/``GEOGRAPHY`` logical parameters to JSON."""
+    to_json = getattr(logical_type, "to_json", None)
+    if not callable(to_json):
+        return b"{}"
+    try:
+        parsed = json.loads(to_json())
+    except (TypeError, ValueError):
+        return b"{}"
+    if not isinstance(parsed, Mapping):
+        return b"{}"
+    meta: dict[str, Any] = {}
+    crs = parsed.get("crs")
+    if isinstance(crs, str) and crs.strip():
+        meta["crs"] = crs
+    algorithm = parsed.get("algorithm")
+    if isinstance(algorithm, str) and algorithm.strip():
+        meta["algorithm"] = algorithm
+    return json.dumps(meta, separators=(",", ":")).encode("utf-8")
+
+
+def _attach_parquet_native_geometry_metadata(table: Any, parquet_schema: Any) -> Any:
+    """Propagate Parquet-native ``GEOMETRY``/``GEOGRAPHY`` logical types to Arrow field metadata."""
+    native_fields: dict[str, tuple[bytes, bytes]] = {}
+    for index in range(len(parquet_schema)):
+        column = parquet_schema.column(index)
+        logical_type = getattr(column, "logical_type", None)
+        logical_name = getattr(logical_type, "type", None)
+        ext_name = _PARQUET_NATIVE_LOGICAL_EXTENSIONS.get(str(logical_name).upper())
+        if ext_name is not None:
+            native_fields[str(column.name)] = (ext_name, _parquet_logical_extension_metadata(logical_type))
+    if not native_fields:
+        return table
+
+    updated_fields: list[Any] = []
+    changed = False
+    for field in table.schema:
+        native = native_fields.get(field.name)
+        existing_meta = dict(field.metadata) if field.metadata else {}
+        has_ext = b"ARROW:extension:name" in existing_meta or getattr(field.type, "extension_name", None) is not None
+        if native is not None and not has_ext:
+            ext_name, ext_meta = native
+            existing_meta[b"ARROW:extension:name"] = ext_name
+            existing_meta[b"ARROW:extension:metadata"] = ext_meta
+            updated_fields.append(field.with_metadata(existing_meta))
+            changed = True
+        else:
+            updated_fields.append(field)
+    if not changed:
+        return table
+    pa = ensure_pyarrow()
+    return table.cast(pa.schema(updated_fields, metadata=table.schema.metadata))
 
 
 def ensure_pyarrow() -> Any:
@@ -77,7 +135,9 @@ def decode_parquet(data: bytes) -> "pa.Table":
     if not data:
         raise HonuaError("Server returned an empty GeoParquet payload.")
 
-    return pq.read_table(pa.BufferReader(data))
+    parquet_file = pq.ParquetFile(pa.BufferReader(data))
+    table = parquet_file.read()
+    return _attach_parquet_native_geometry_metadata(table, parquet_file.schema)
 
 
 def encode_parquet(table: "pa.Table") -> bytes:

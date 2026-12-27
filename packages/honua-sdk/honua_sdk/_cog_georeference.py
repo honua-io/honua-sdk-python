@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -44,7 +45,11 @@ def int_tuple(tags: Mapping[int, tuple[object, ...]], tag: int) -> tuple[int, ..
     values = tags.get(tag)
     if not values:
         return ()
-    return tuple(int(v) for v in values if isinstance(v, (int, float)))
+    return tuple(
+        int(v)
+        for v in values
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and (isinstance(v, int) or math.isfinite(v))
+    )
 
 
 def _inline_geo_keys(tags: Mapping[int, tuple[object, ...]]) -> dict[int, int]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
@@ -19,6 +20,7 @@ _GEOM_HEADER_RE = re.compile(
 )
 _MIN_COORDS = 2
 _MAX_COORDS = 3
+_MAX_NESTING_DEPTH = 64
 
 
 def _split_top_level(text: str) -> list[str]:
@@ -54,7 +56,10 @@ def _parse_coord(token: str, *, max_ordinates: int = _MAX_COORDS) -> list[float]
     parts = token.strip().split()
     if len(parts) < _MIN_COORDS:
         raise ValueError(f"WKT coordinate requires at least 2 ordinates: {token!r}")
-    return [float(part) for part in parts[:max_ordinates]]
+    coords = [float(part) for part in parts[:max_ordinates]]
+    if not all(math.isfinite(val) for val in coords):
+        raise ValueError(f"WKT coordinate values must be finite numbers: {token!r}")
+    return coords
 
 
 def _parse_coord_seq(body: str, *, max_ordinates: int = _MAX_COORDS) -> list[list[float]]:
@@ -93,8 +98,12 @@ def _parse_multipolygon_body(inner: str, max_ordinates: int) -> dict[str, Any]:
     return {"type": "MultiPolygon", "coordinates": polys}
 
 
-def _parse_geometrycollection_body(inner: str, _max_ordinates: int) -> dict[str, Any]:
-    geoms = [parsed for part in _split_top_level(inner) if (parsed := wkt_to_geojson(part)) is not None]
+def _parse_geometrycollection_body(inner: str, _max_ordinates: int, _depth: int = 0) -> dict[str, Any]:
+    geoms = [
+        parsed
+        for part in _split_top_level(inner)
+        if (parsed := _wkt_to_geojson(part, _depth + 1)) is not None
+    ]
     return {"type": "GeometryCollection", "geometries": geoms}
 
 
@@ -112,7 +121,9 @@ _WKT_BODY_PARSERS: Mapping[str, Any] = {
 }
 
 
-def _parse_body(geom_type: str, inner: str, max_ordinates: int) -> dict[str, Any]:
+def _parse_body(geom_type: str, inner: str, max_ordinates: int, _depth: int = 0) -> dict[str, Any]:
+    if geom_type == "GEOMETRYCOLLECTION":
+        return _parse_geometrycollection_body(inner, max_ordinates, _depth)
     parser = _WKT_BODY_PARSERS[geom_type]
     result: dict[str, Any] = parser(inner, max_ordinates)
     return result
@@ -124,12 +135,9 @@ def ewkt_srid(wkt: str) -> int | None:
     return int(prefix[1]) or None if prefix else None
 
 
-def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
-    """Parse a WKT or EWKT string into a GeoJSON geometry mapping (``None`` for EMPTY).
-
-    Measured-only ``M`` geometries drop the measure ordinate to 2D GeoJSON; ``ZM``
-    geometries keep ``[x, y, z]`` and drop the trailing measure ordinate.
-    """
+def _wkt_to_geojson(wkt: str, _depth: int) -> dict[str, Any] | None:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise ValueError("WKT geometry nesting depth exceeds limit.")
     cleaned = _EWKT_PREFIX_RE.sub("", wkt.strip())
     if not cleaned:
         return None
@@ -142,7 +150,16 @@ def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
     if body.upper() == "EMPTY":
         return None
     max_ordinates = _MIN_COORDS if dim_tag == "M" else _MAX_COORDS
-    return _parse_body(geom_type, _strip_outer_parens(body), max_ordinates)
+    return _parse_body(geom_type, _strip_outer_parens(body), max_ordinates, _depth)
+
+
+def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
+    """Parse a WKT or EWKT string into a GeoJSON geometry mapping (``None`` for EMPTY).
+
+    Measured-only ``M`` geometries drop the measure ordinate to 2D GeoJSON; ``ZM``
+    geometries keep ``[x, y, z]`` and drop the trailing measure ordinate.
+    """
+    return _wkt_to_geojson(wkt, 0)
 
 
 def _fmt_coord(coord: Sequence[Any]) -> str:
@@ -157,11 +174,11 @@ def _fmt_rings(rings: Sequence[Sequence[Sequence[Any]]]) -> str:
     return "(" + ", ".join(_fmt_seq(ring) for ring in rings) + ")"
 
 
-def _format_collection_wkt(geo: Mapping[str, Any]) -> str:
+def _format_collection_wkt(geo: Mapping[str, Any], _depth: int = 0) -> str:
     items = [
         part
         for child in geo.get("geometries", ())
-        if isinstance(child, Mapping) and (part := geojson_to_wkt(child)) and not part.endswith(" EMPTY")
+        if isinstance(child, Mapping) and (part := _geojson_to_wkt(child, _depth + 1)) and not part.endswith(" EMPTY")
     ]
     return f"GEOMETRYCOLLECTION ({', '.join(items)})" if items else "GEOMETRYCOLLECTION EMPTY"
 
@@ -176,8 +193,9 @@ _COORD_FORMATTERS: Mapping[str, Any] = {
 }
 
 
-def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
-    """Serialize a GeoJSON (or GeoServices) geometry mapping to WKT."""
+def _geojson_to_wkt(geometry: Mapping[str, Any] | None, _depth: int) -> str:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise ValueError("GeoJSON geometry nesting depth exceeds limit.")
     if geometry is None:
         return ""
     geo = geometry_to_geo_interface(geometry)
@@ -185,7 +203,7 @@ def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
         return ""
     geom_type = str(geo.get("type", ""))
     if geom_type == "GeometryCollection":
-        return _format_collection_wkt(geo)
+        return _format_collection_wkt(geo, _depth)
     formatter = _COORD_FORMATTERS.get(geom_type)
     coords = geo.get("coordinates")
     if formatter is not None and isinstance(coords, Sequence):
@@ -196,22 +214,31 @@ def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
     raise ValueError(f"Unsupported GeoJSON geometry type: {geom_type!r}")
 
 
-def _iter_positions(obj: Any) -> Iterable[tuple[float, float]]:
+def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
+    """Serialize a GeoJSON (or GeoServices) geometry mapping to WKT."""
+    return _geojson_to_wkt(geometry, 0)
+
+
+def _iter_positions(obj: Any, _depth: int = 0) -> Iterable[tuple[float, float]]:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise ValueError("GeoJSON coordinate nesting depth exceeds limit.")
     if isinstance(obj, Sequence) and not isinstance(obj, str | bytes) and obj:
         first = obj[0]
         if isinstance(first, int | float) and not isinstance(first, bool) and len(obj) >= _MIN_COORDS:
             yield (float(obj[0]), float(obj[1]))
             return
         for item in obj:
-            yield from _iter_positions(item)
+            yield from _iter_positions(item, _depth + 1)
 
 
-def _iter_geometry_positions(geom: Mapping[str, Any]) -> Iterable[tuple[float, float]]:
+def _iter_geometry_positions(geom: Mapping[str, Any], _depth: int = 0) -> Iterable[tuple[float, float]]:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise ValueError("GeoJSON geometry nesting depth exceeds limit.")
     if "coordinates" in geom:
-        yield from _iter_positions(geom["coordinates"])
+        yield from _iter_positions(geom["coordinates"], _depth + 1)
     for child in geom.get("geometries", ()):
         if isinstance(child, Mapping):
-            yield from _iter_geometry_positions(child)
+            yield from _iter_geometry_positions(child, _depth + 1)
 
 
 def compute_extent(geometries: Iterable[Mapping[str, Any] | None]) -> dict[str, float] | None:

@@ -59,11 +59,17 @@ def _members(geometry: Mapping[str, Any]) -> list[Any]:
     return list(members)
 
 
-def _positions(geometry: Any) -> Iterator[Sequence[Any]]:
+_DIMENSION_3D = 3
+_MAX_NESTING_DEPTH = 64
+
+
+def _positions(geometry: Any, _depth: int = 0) -> Iterator[Sequence[Any]]:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise WkbEncodingError("GeometryCollection nesting depth exceeds limit")
     kind = _kind(geometry)
     if kind == "GeometryCollection":
         for member in _members(geometry):
-            yield from _positions(member)
+            yield from _positions(member, _depth + 1)
         return
 
     def walk(value: Any, depth: int) -> Iterator[Sequence[Any]]:
@@ -94,28 +100,33 @@ def _dimension(geometry: Any) -> int:
 
 
 def _position(value: Sequence[Any], dimension: int) -> bytes:
-    if len(value) != dimension or not all(
-        isinstance(ordinate, (int, float)) and not isinstance(ordinate, bool) and math.isfinite(ordinate)
-        for ordinate in value
-    ):
+    if len(value) != dimension:
         raise WkbEncodingError(f"position {list(value)!r} is not a finite {dimension}D coordinate")
-    return struct.pack(f"<{dimension}d", *(float(ordinate) for ordinate in value))
+    try:
+        ordinates = [float(ordinate) for ordinate in value]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise WkbEncodingError(f"position {list(value)!r} is not a finite {dimension}D coordinate") from exc
+    if not all(
+        isinstance(ordinate, (int, float)) and not isinstance(ordinate, bool)
+        for ordinate in value
+    ) or not all(math.isfinite(number) for number in ordinates):
+        raise WkbEncodingError(f"position {list(value)!r} is not a finite {dimension}D coordinate")
+    return struct.pack(f"<{dimension}d", *ordinates)
 
 
 def _count(items: Sequence[Any]) -> bytes:
     return struct.pack("<I", len(items))
 
 
-_DIMENSION_3D = 3
-
-
-def _encode(geometry: Any, dimension: int) -> bytes:
+def _encode(geometry: Any, dimension: int, _depth: int = 0) -> bytes:
+    if _depth > _MAX_NESTING_DEPTH:
+        raise WkbEncodingError("GeometryCollection nesting depth exceeds limit")
     kind = _kind(geometry)
     code = _TYPE_CODES[kind] + (_Z_OFFSET if dimension == _DIMENSION_3D else 0)
     head = struct.pack("<BI", 1, code)
     if kind == "GeometryCollection":
         members = _members(geometry)
-        return head + _count(members) + b"".join(_encode(member, dimension) for member in members)
+        return head + _count(members) + b"".join(_encode(member, dimension, _depth + 1) for member in members)
 
     coordinates = geometry.get("coordinates")
     if kind == "Point":
@@ -128,7 +139,7 @@ def _encode(geometry: Any, dimension: int) -> bytes:
         )
     member_kind = kind.removeprefix("Multi")
     return head + _count(coordinates) + b"".join(
-        _encode({"type": member_kind, "coordinates": member}, dimension) for member in coordinates
+        _encode({"type": member_kind, "coordinates": member}, dimension, _depth + 1) for member in coordinates
     )
 
 

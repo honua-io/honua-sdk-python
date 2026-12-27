@@ -11,6 +11,7 @@ from numbers import Integral
 from .errors import HonuaInvalidArgumentError
 
 _AXES_BY_SIZE = {4: 2, 6: 3}
+_MAX_DECIMAL_EXPONENT = 1000
 _SIZE_DESCRIPTIONS = {
     4: "4 values (minx, miny, maxx, maxy)",
     6: "6 values (minx, miny, minz, maxx, maxy, maxz)",
@@ -32,7 +33,14 @@ FLAT_RULE = BboxRule(sizes=(4,))
 
 def format_coordinate(value: float | Decimal) -> str:
     """Write *value* so that it reads back exactly, never in exponent notation."""
-    return format(_exact_decimal(value), "f")
+    coordinate = _exact_decimal(value)
+    try:
+        bounded = _is_bounded_decimal(coordinate)
+    except (OverflowError, InvalidOperation):
+        bounded = False
+    if not bounded:
+        raise HonuaInvalidArgumentError(f"Coordinate must be a bounded finite number; got {value!r}.")
+    return format(coordinate, "f")
 
 
 def parse_bbox(
@@ -74,10 +82,21 @@ def format_bbox(
     return ",".join(format_coordinate(value) for value in coordinates)
 
 
+def _is_bounded_decimal(coordinate: Decimal) -> bool:
+    if not math.isfinite(coordinate):
+        return False
+    exponent = coordinate.as_tuple().exponent
+    return (
+        isinstance(exponent, int)
+        and abs(exponent) <= _MAX_DECIMAL_EXPONENT
+        and abs(coordinate.adjusted()) <= _MAX_DECIMAL_EXPONENT
+    )
+
+
 def _finite_coordinate(value: object, label: str) -> Decimal:
     try:
         coordinate = _exact_decimal(value)
-        if math.isfinite(coordinate):
+        if _is_bounded_decimal(coordinate):
             return coordinate
     except (TypeError, ValueError, OverflowError, InvalidOperation):
         pass

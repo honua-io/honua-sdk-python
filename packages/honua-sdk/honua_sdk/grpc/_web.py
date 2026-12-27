@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import math
 import struct
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -52,9 +53,12 @@ def _frame(message: bytes) -> bytes:
 
 
 def _grpc_timeout(timeout: float) -> str:
-    milliseconds = max(1, int(timeout * 1000))
-    if milliseconds <= _MAX_TIMEOUT_DIGITS:
-        return f"{milliseconds}m"
+    if isinstance(timeout, bool) or not math.isfinite(timeout):
+        raise ValueError("gRPC timeout must be a finite number.")
+    if timeout <= 0:
+        return "1m"
+    if timeout <= _MAX_TIMEOUT_DIGITS / 1000:
+        return f"{max(1, int(timeout * 1000))}m"
     return f"{min(_MAX_TIMEOUT_DIGITS, int(timeout))}S"
 
 

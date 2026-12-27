@@ -187,6 +187,12 @@ def plan_layer(plan: TemporalRollbackPlan) -> TemporalLayerRef:
     return TemporalLayerRef(plan.service_id, plan.layer_id)
 
 
+def _require_object(payload: Any) -> Mapping[str, Any]:
+    if not isinstance(payload, Mapping):
+        raise HonuaTemporalError("Malformed temporal response: expected a JSON object.")
+    return payload
+
+
 def _malformed(key: str, expected: str) -> HonuaTemporalError:
     return HonuaTemporalError(f"Malformed temporal response: '{key}' must be {expected}.")
 
@@ -269,6 +275,7 @@ def _checkpoint(payload: Mapping[str, Any], key: str) -> ResolvedTemporalCheckpo
 
 def parse_capability(payload: Mapping[str, Any]) -> TemporalCapability:
     """Parse the layer temporal capability response."""
+    payload = _require_object(payload)
     d = _obj(payload, "deferred")
     return TemporalCapability(
         service_id=_str(payload, "serviceId"),
@@ -295,6 +302,7 @@ def _feature_state(raw: Mapping[str, Any]) -> TemporalFeatureState:
 
 def parse_as_of(payload: Mapping[str, Any]) -> TemporalAsOfResult:
     """Parse the as-of read response."""
+    payload = _require_object(payload)
     return TemporalAsOfResult(
         service_id=_str(payload, "serviceId"),
         layer_id=_int(payload, "layerId"),
@@ -322,6 +330,7 @@ def _feature_diff(raw: Mapping[str, Any]) -> TemporalFeatureDiff:
 
 def parse_diff(payload: Mapping[str, Any]) -> TemporalDiffResult:
     """Parse one page of the layer diff response."""
+    payload = _require_object(payload)
     s = _obj(payload, "summary")
     return TemporalDiffResult(
         service_id=_str(payload, "serviceId"),
@@ -348,6 +357,7 @@ def _revision(raw: Mapping[str, Any]) -> TemporalRevision:
 
 def parse_timeline(payload: Mapping[str, Any]) -> TemporalTimeline:
     """Parse one page of a feature timeline response."""
+    payload = _require_object(payload)
     return TemporalTimeline(
         service_id=_str(payload, "serviceId"),
         layer_id=_int(payload, "layerId"),
@@ -367,6 +377,7 @@ def _findings(payload: Mapping[str, Any], key: str) -> tuple[TemporalRollbackFin
 
 def parse_rollback_plan(payload: Mapping[str, Any]) -> TemporalRollbackPlan:
     """Parse the rollback plan response."""
+    payload = _require_object(payload)
     return TemporalRollbackPlan(
         service_id=_str(payload, "serviceId"),
         layer_id=_int(payload, "layerId"),
@@ -382,6 +393,7 @@ def parse_rollback_plan(payload: Mapping[str, Any]) -> TemporalRollbackPlan:
 
 def parse_rollback_job(payload: Mapping[str, Any]) -> TemporalRollbackJob:
     """Parse the accepted rollback job response."""
+    payload = _require_object(payload)
     return TemporalRollbackJob(
         job_id=_str(payload, "jobId"),
         service_id=_str(payload, "serviceId"),

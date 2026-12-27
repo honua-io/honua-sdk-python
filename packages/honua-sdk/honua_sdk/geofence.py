@@ -38,7 +38,10 @@ def _point_pair(coord: Any) -> tuple[float, float]:
     x, y = coord[0], coord[1]
     if isinstance(x, bool) or isinstance(y, bool) or not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
         raise ValueError(f"Coordinate values must be finite numbers; got {coord!r}.")
-    fx, fy = float(x), float(y)
+    try:
+        fx, fy = float(x), float(y)
+    except OverflowError:
+        raise ValueError(f"Coordinate values must be finite numbers; got {coord!r}.") from None
     if not (math.isfinite(fx) and math.isfinite(fy)):
         raise ValueError(f"Coordinate values must be finite numbers; got {coord!r}.")
     return (fx, fy)

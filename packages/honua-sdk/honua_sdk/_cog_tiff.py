@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import struct
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -201,7 +202,23 @@ def _first_int(tags: Mapping[int, tuple[object, ...]], tag: int, default: int = 
     if not values:
         return default
     first = values[0]
-    return int(first) if isinstance(first, (int, float)) else default
+    if isinstance(first, bool):
+        return default
+    if isinstance(first, int):
+        return first
+    if isinstance(first, float) and math.isfinite(first):
+        return int(first)
+    return default
+
+
+_MAX_BYTE = 0xFF
+
+
+def _jpeg_tables_bytes(tags: Mapping[int, tuple[object, ...]]) -> bytes:
+    values = int_tuple(tags, _TAG_JPEG_TABLES)
+    if any(v < 0 or v > _MAX_BYTE for v in values):
+        raise HonuaCogError("invalid-metadata", "TIFF JPEGTables tag contains byte values outside 0..255.")
+    return bytes(values)
 
 
 def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOverviewLevel, ...]:
@@ -224,7 +241,7 @@ def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOver
                 tile_height=lvl_th,
                 tile_offsets=int_tuple(tags, _TAG_TILE_OFFSETS),
                 tile_byte_counts=int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
-                jpeg_tables=bytes(int_tuple(tags, _TAG_JPEG_TABLES)),
+                jpeg_tables=_jpeg_tables_bytes(tags),
                 compression=_compression_name(tags),
                 predictor=_first_int(tags, _TAG_PREDICTOR, 1),
                 photometric=_first_int(tags, _TAG_PHOTOMETRIC, 1),

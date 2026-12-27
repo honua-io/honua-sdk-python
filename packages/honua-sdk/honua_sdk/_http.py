@@ -66,7 +66,10 @@ def encode_path_segment(value: str) -> str:
         raise HonuaInvalidArgumentError("Path segment must not be '.' or '..'.")
     if _has_control_character(value):
         raise HonuaInvalidArgumentError("Path segment must not contain control characters.")
-    return quote(value, safe="")
+    try:
+        return quote(value, safe="")
+    except UnicodeEncodeError as exc:
+        raise HonuaInvalidArgumentError("Path segment must be valid Unicode text.") from exc
 
 
 def join_base_path(base_url: httpx.URL, path: str) -> str:
@@ -109,9 +112,12 @@ def encode_request_path(raw_path: str) -> bytes:
     try:
         return raw_path.encode("ascii")
     except UnicodeEncodeError:
-        encoded = "".join(
-            char if ord(char) < 128 else quote(char, safe="") for char in raw_path
-        )
+        try:
+            encoded = "".join(
+                char if ord(char) < 128 else quote(char, safe="") for char in raw_path
+            )
+        except UnicodeEncodeError as exc:
+            raise ValueError("Request path must be valid Unicode text.") from exc
         return encoded.encode("ascii")
 
 

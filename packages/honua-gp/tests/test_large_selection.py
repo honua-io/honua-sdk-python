@@ -100,10 +100,14 @@ def test_a_process_receives_every_id_of_a_large_selection(server: LayerServer, c
     assert "where" not in inputs
 
 
-def test_a_process_tool_refuses_a_layer_filter_over_the_server_limit(server: LayerServer) -> None:
-    MakeFeatureLayer(LAYER_URI, "long_lyr", "OBJECTID <> 0".ljust(_WHERE_LIMIT + 1, " ") + "AND 1 = 1")
+def _filter_of_length(length: int) -> str:
+    return "kind <> '" + "x" * (length - len("kind <> ''")) + "'"
 
-    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="a filter of 4,010 characters.*at most 4,000"):
+
+def test_a_process_tool_refuses_a_layer_filter_over_the_server_limit(server: LayerServer) -> None:
+    MakeFeatureLayer(LAYER_URI, "long_lyr", _filter_of_length(_WHERE_LIMIT + 1))
+
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="a filter of 4,001 characters.*at most 4,000"):
         honua_gp.analysis.Buffer("long_lyr", "out", "5 Meters")
 
 
@@ -113,11 +117,11 @@ def test_the_longest_filter_the_server_accepts_is_sent(server: LayerServer) -> N
     processes.execute.side_effect = lambda _process, payload: submitted.append(payload["inputs"]["where"])
     honua_gp.configure(processes_client=processes)
     MakeFeatureLayer(LAYER_URI, "pipes_lyr", "kind = 'pipe'")
-    longest = "OBJECTID<>" + "0".rjust(_WHERE_LIMIT - len("kind = 'pipe' AND OBJECTID<>"))
+    longest = _WHERE_LIMIT - len("kind = 'pipe' AND ")
 
     with pytest.raises(honua_gp.ExecuteError):
-        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest)
+        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=_filter_of_length(longest))
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="accepts at most"):
-        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest + "0")
+        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=_filter_of_length(longest + 1))
 
     assert [len(where) for where in submitted] == [_WHERE_LIMIT]

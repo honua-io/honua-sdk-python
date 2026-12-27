@@ -8,14 +8,14 @@
     {
       "function": "management.Dissolve",
       "inputs": {
-        "groupByFields": "zoning_code",
-        "layerId": 0
+        "groupByFields": "status",
+        "layerId": "test_service/0"
       },
       "process_id": "generalization.dissolve"
     }
   ],
   "response": {
-    "feature_count": 1,
+    "feature_count": 2,
     "geometry_type": "MultiPoint",
     "output_keys": [
       "outputFeatureLayer"

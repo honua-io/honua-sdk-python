@@ -12,8 +12,8 @@ This module supplies the projection that re-promotes the **layer-aware**
 tools. Each adapter:
 
 1. Accepts the scripting-API-style positional/keyword parameters.
-2. Translates the input feature class / layer alias to a numeric ``layerId``
-   (via :func:`honua_gp._resolve.resolve_layer_id`) and maps the remaining
+2. Names the input feature class / layer alias as ``<service>/<layer number>``
+   (via :func:`honua_gp._resolve.process_layer_name`) and maps the remaining
    scripting-API parameters onto the process's typed input names.
 3. Submits the process as an async OGC API Processes job and polls it to a
    terminal state (:func:`honua_gp._process_jobs.submit_and_wait`).
@@ -31,6 +31,7 @@ have **no** layer-aware catalog counterpart, so they stay honest stubs; see
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -47,6 +48,7 @@ from ._environment import check_vector_environment
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
+    HonuaGpLayerNameError,
     wrap_execute_error,
 )
 from ._layer_inputs import input_filter, reject_limited_input
@@ -54,7 +56,7 @@ from ._layer_reads import dataset_srid
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
-from ._process_jobs import JobOutcome, submit_and_wait
+from ._process_jobs import JobOutcome, refuses_layer_names, submit_and_wait
 from ._projector_helpers import (
     CallArgs,
     FlagRule,
@@ -79,7 +81,7 @@ from ._projector_helpers import (
 from ._projector_helpers import (
     reserve_output as _reserve_output,
 )
-from ._resolve import resolve_layer_id
+from ._resolve import process_layer_name
 from ._session import HonuaSession, LayerAlias, get_session
 from ._spatial_join import project_spatial_join
 
@@ -118,11 +120,11 @@ class Result:
 
 
 def _csv_fields(value: Any) -> str | None:
-    """Normalize a scripting-API field-list argument into a comma-separated string."""
+    """Write a list of fields, or text that separates them with ``;`` or ``,``, as the server reads it."""
 
     if value is None:
         return None
-    items = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    items = value if isinstance(value, (list, tuple)) else re.split("[;,]", str(value))
     return ",".join(name for item in items if item is not None and (name := str(item).strip())) or None
 
 
@@ -314,8 +316,8 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
         bound.get("buffer_distance_or_field"),
         lambda: dataset_srid(bound.get("in_features"), session=session),
     ).for_server()
-    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
+    layer_name = process_layer_name(bound.get("in_features"), session=session)
+    inputs: dict[str, Any] = {"layerId": layer_name, "distance": distance, "unit": unit}
     # Always sent: the server dissolves by default, the scripting API does not.
     inputs["dissolve"] = str(bound.get("dissolve_option") or "NONE").strip().upper() != "NONE"
     group_fields = _csv_fields(bound.get("dissolve_field"))
@@ -411,8 +413,8 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     if alias is not None and alias.output is not None:
         _project_dissolve_output(bound, alias.output, session=session, projected=projected)
         return
-    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id}
+    layer_name = process_layer_name(bound.get("in_features"), session=session)
+    inputs: dict[str, Any] = {"layerId": layer_name}
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
@@ -426,8 +428,8 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
     _validate_project_options(bound)
     target_srid = _coerce_srid(bound.get("out_coor_system"))
     reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
-    layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
-    projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
+    layer_name = process_layer_name(bound.get("in_dataset"), session=session)
+    projected.inputs = {"layerId": layer_name, "targetSrid": target_srid}
     projected.srid = target_srid
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)
@@ -491,13 +493,23 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
             check_vector_environment(qualified, session=session)
             projector(bound, session=session, projected=projected)
             processes = session.processes_client()
-            outcome: JobOutcome = submit_and_wait(
-                processes,
-                projected.process_id or entry.process_id or "",
-                projected.inputs,
-                function=qualified,
-                compat_anchor=anchor,
-            )
+            try:
+                outcome: JobOutcome = submit_and_wait(
+                    processes,
+                    projected.process_id or entry.process_id or "",
+                    projected.inputs,
+                    function=qualified,
+                    compat_anchor=anchor,
+                )
+            except ExecuteError:
+                raise
+            except Exception as exc:
+                if refuses_layer_names(exc):
+                    named = [
+                        str(projected.inputs[key]) for key in ("layerId", "joinLayerId") if key in projected.inputs
+                    ]
+                    raise HonuaGpLayerNameError(qualified, layers=", ".join(named), compat_anchor=anchor) from exc
+                raise
             # Only bind the reserved output name to a session alias once the
             # job has actually succeeded and produced a real artifact -- a
             # failure/timeout above never reaches here, so no alias is ever

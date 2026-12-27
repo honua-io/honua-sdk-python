@@ -9,56 +9,19 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from _tool_calls import REQUIRED_ARGUMENTS
 
 import honua_gp
 from honua_gp._compat import COMPAT
 
-_LAYER = "honua://services/test_service/0"
-_OTHER = "honua://services/test_service/1"
-
-_LAYER_CALLS: dict[str, dict[str, Any]] = {
-    "analysis.Buffer": {
-        "in_features": _LAYER, "out_feature_class": "out", "buffer_distance_or_field": "5 Meters",
-    },
-    "analysis.Clip": {"in_features": _LAYER, "clip_features": _OTHER, "out_feature_class": "out"},
-    "analysis.Intersect": {"in_features": [_LAYER, _OTHER], "out_feature_class": "out"},
-    "analysis.Union": {"in_features": [_LAYER, _OTHER], "out_feature_class": "out"},
-    "analysis.Erase": {"in_features": _LAYER, "erase_features": _OTHER, "out_feature_class": "out"},
-    "analysis.SpatialJoin": {"target_features": _LAYER, "join_features": _OTHER, "out_feature_class": "out"},
-    "analysis.Near": {"in_features": _LAYER, "near_features": _OTHER},
-    "management.CalculateField": {"in_table": _LAYER, "field": "total", "expression": "!count! * 2"},
-    "management.Append": {"inputs": _LAYER, "target": _OTHER},
-    "management.Merge": {"inputs": [_LAYER, _OTHER], "output": "out"},
-    "management.Dissolve": {"in_features": _LAYER, "out_feature_class": "out"},
-    "management.Project": {"in_dataset": _LAYER, "out_dataset": "out", "out_coor_system": 3857},
-}
-_RASTER = b"geotiff"
-_POINTS = {"type": "FeatureCollection", "features": []}
-_RASTER_CALLS: dict[str, dict[str, Any]] = {
-    "sa.Slope": {"in_raster": _RASTER},
-    "sa.Aspect": {"in_raster": _RASTER},
-    "sa.Hillshade": {"in_raster": _RASTER},
-    "sa.Contour": {"in_raster": _RASTER, "interval": 10},
-    "sa.Viewshed": {"in_raster": _RASTER, "observer_x": 1, "observer_y": 2},
-    "sa.Roughness": {"in_raster": _RASTER},
-    "sa.TPI": {"in_raster": _RASTER},
-    "sa.TRI": {"in_raster": _RASTER},
-    "sa.Clip": {"in_raster": _RASTER, "boundary": "AQ=="},
-    "sa.Mosaic": {"in_rasters": [_RASTER, _RASTER]},
-    "sa.Reclassify": {"in_raster": _RASTER, "remap": "1:2"},
-    "sa.ProjectRaster": {"in_raster": _RASTER, "target_srid": 3857},
-    "sa.Resample": {"in_raster": _RASTER, "cell_size": 5},
-    "sa.RasterCalculator": {"expression": "A+B", "in_rasters": [_RASTER, _RASTER]},
-    "sa.Idw": {"in_point_features": _POINTS},
-    "sa.ZonalStatisticsAsTable": {"in_raster": _RASTER, "zones": _POINTS},
-}
-_CALLS = {**_LAYER_CALLS, **_RASTER_CALLS}
+_LAYER_CALLS = {tool: call for tool, call in REQUIRED_ARGUMENTS.items() if COMPAT[tool].backend == "process"}
+_RASTER_CALLS = {tool: call for tool, call in REQUIRED_ARGUMENTS.items() if COMPAT[tool].backend == "raster"}
 _RASTER_CHOICES = {
     "units": "radians", "resampling": "sharpest", "operator": "median", "data_type": "Complex64", "window_radius": 2,
     "statistics": "mean,median",
 }
 
-every_tool = pytest.mark.parametrize("tool", _CALLS)
+every_tool = pytest.mark.parametrize("tool", REQUIRED_ARGUMENTS)
 every_layer_tool = pytest.mark.parametrize("tool", _LAYER_CALLS)
 
 
@@ -104,29 +67,29 @@ def _raster_choices() -> list[tuple[str, str]]:
 
 
 def test_these_tests_call_every_process_tool() -> None:
-    assert set(_CALLS) == {name for name, entry in COMPAT.items() if entry.backend in {"process", "raster"}}
+    assert set(REQUIRED_ARGUMENTS) == {name for name, entry in COMPAT.items() if entry.backend in {"process", "raster"}}
 
 
 @every_tool
 def test_a_misspelled_keyword_is_refused(server: Mock, tool: str) -> None:
-    for name in _CALLS[tool]:
-        misspelled = {f"{key}s" if key == name else key: value for key, value in _CALLS[tool].items()}
+    for name in REQUIRED_ARGUMENTS[tool]:
+        misspelled = {f"{key}s" if key == name else key: value for key, value in REQUIRED_ARGUMENTS[tool].items()}
         assert f"{name}s" in _refused(server, tool, **misspelled)
-    assert "disolve" in _refused(server, tool, **_CALLS[tool], disolve="ALL")
+    assert "disolve" in _refused(server, tool, **REQUIRED_ARGUMENTS[tool], disolve="ALL")
 
 
 @every_tool
 def test_an_extra_positional_argument_is_refused(server: Mock, tool: str) -> None:
-    accepted = COMPAT[tool].positional_params or tuple(_CALLS[tool])
+    accepted = COMPAT[tool].positional_params or tuple(REQUIRED_ARGUMENTS[tool])
 
-    assert "positional argument" in _refused(server, tool, *_CALLS[tool].values(), *[None] * len(accepted))
+    assert "positional argument" in _refused(server, tool, *REQUIRED_ARGUMENTS[tool].values(), *[None] * len(accepted))
 
 
 @every_tool
 def test_a_duplicated_argument_is_refused(server: Mock, tool: str) -> None:
-    first = next(iter(_CALLS[tool]))
+    first = next(iter(REQUIRED_ARGUMENTS[tool]))
 
-    assert "multiple values" in _refused(server, tool, _CALLS[tool][first], **_CALLS[tool])
+    assert "multiple values" in _refused(server, tool, REQUIRED_ARGUMENTS[tool][first], **REQUIRED_ARGUMENTS[tool])
 
 
 @pytest.mark.parametrize(("tool", "option"), _options_without_a_server_input())

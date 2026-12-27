@@ -23,7 +23,7 @@ else:
 gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
-result = gp.management.Dissolve("honua://services/test_service/0", "parcels_by_zoning", dissolve_field=["zoning_code"])
+result = gp.management.Dissolve("honua://services/test_service/0", "parcels_by_zoning", dissolve_field=["status"])
 print(f"dissolve_parcels_by_zoning ok output={result[0]}")
 from eval._emit import emit_response, feature_layer_fingerprint
 emit_response('dissolve_parcels_by_zoning', feature_layer_fingerprint(result))

@@ -18,19 +18,34 @@ gp.management.MakeFeatureLayer("honua://services/transport/1", "roads_lyr", wher
 count = int(gp.management.GetCount("roads_lyr"))
 ```
 
-Replace `transport` and `1` with the Service name and `layerId` returned when
-you publish your Layer, and the filter with one valid for your data. With
+Replace `transport` and `1` with the Service name and the number of your Layer
+in that Service (the last part of its FeatureServer address), and the filter
+with one valid for your data. With
 `gp.env.workspace = "honua://services/<service>"` you can use the Layer's name
 instead. Before a read, an edit or a description, honua-gp checks the name or
 id against the Service's list of Layers. It raises `HonuaGpResolveError` and
 sends nothing if the Layer is not listed or the list cannot be read.
+
+`Buffer`, `SpatialJoin`, `Dissolve` and `Project` name each input Layer to the
+server by its Service and number. A number on its own is a Layer of the Service
+in `gp.env.workspace`. A server that does not accept such a name gets no job:
+the tool raises `HonuaGpLayerNameError`.
+
+`Buffer`, `SpatialJoin` and `Dissolve` send the filter of a layer together with
+the `where_clause` of the call. The server applies comparisons joined by `AND`,
+such as `STATUS = 'OPEN' AND LANES > 2`, and also `IN`, `LIKE` and `IS NULL`. A
+filter with `OR`, `NOT (...)`, `BETWEEN` or a function raises
+`HonuaGpConfigurationError`. For such a filter, make a layer without it and
+select the features with `SelectLayerByAttribute`, which accepts all of them.
 
 Calling `gp.configure` with the address of another server starts a clean
 session: sign-in details, client options and layer names from the previous
 server are dropped, so pass the new server's sign-in details with it.
 
 The supported operations and their current limitations are listed in the
-[compatibility matrix](docs/compatibility-matrix.md). Unsupported operations
+[compatibility matrix](docs/compatibility-matrix.md). The page
+[Where each tool runs](docs/where-each-tool-runs.md) lists what the server
+computes, what the client computes, and what happens on a large layer. Unsupported operations
 raise a clear error. Every invocation writes a JSONL audit record under
 `${HONUA_GP_AUDIT_DIR:-./.honua-gp/audit}`; paths and credentials are
 redacted before the record is written.

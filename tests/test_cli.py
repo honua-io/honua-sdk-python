@@ -271,6 +271,8 @@ def test_admin_delegate_explains_missing_js_cli(monkeypatch: pytest.MonkeyPatch,
     err = capsys.readouterr().err
     assert "`honua map`" in err
     assert "@honua/sdk-js" in err
+    assert "legacy" in err
+    assert "@honua/sdk 1.x" in err
     assert "HONUA_JS_CLI" in err
 
 

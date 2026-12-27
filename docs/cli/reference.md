@@ -175,8 +175,9 @@ the CLI has no submit command.
 
 ## `honua admin` and other JavaScript CLI commands
 
-These commands are implemented only by the `@honua/sdk-js` command line, and
-`honua` forwards them to it with the same arguments and environment:
+These commands are implemented only by the legacy `@honua/sdk-js` (0.x) command
+line (not `@honua/sdk` 1.x, which ships only `honua-skills`), and `honua`
+forwards them to it with the same arguments and environment:
 
 `admin`, `connection`, `explain`, `geocode`, `import`, `login`, `logout`,
 `map`, `stac`, `studio`, `tiles`, `whoami`.

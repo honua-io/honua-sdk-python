@@ -1995,36 +1995,34 @@ Async task cancellation reaches the native RPC, but cancellation or a timeout
 does not establish whether a mutation committed. Regenerate affected exports
 after committed edits.</p>
 <h2 id="browser-setup-grpc-web">Browser setup: gRPC-Web<a class="headerlink" href="#browser-setup-grpc-web" title="Permanent link">&para;</a></h2>
-<p>Browsers use gRPC-Web rather than a native HTTP/2 gRPC channel. The JavaScript
-SDK uses the Connect libraries with the <strong>gRPC-Web transport</strong>; this does not
-require or imply support for the separate Connect protocol.</p>
-<div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@honua/sdk-js<span class="w"> </span>@bufbuild/protobuf@^2<span class="w"> </span>@connectrpc/connect@^2<span class="w"> </span>@connectrpc/connect-web@^2
+<p>Browsers use gRPC-Web rather than a native HTTP/2 gRPC channel. <code>@honua/sdk</code>
+uses zero-dependency binary gRPC-Web framing over <code>fetch</code> — no extra
+<code>@bufbuild/*</code> or <code>@connectrpc/*</code> runtime packages are required.</p>
+<div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@honua/sdk
 </code></pre></div>
 <p>Configure the deployment's HTTPS gRPC-Web endpoint and allow the application's
 origin, authorization headers and gRPC-Web response headers in its CORS policy.
 Use a short-lived user access token from your sign-in flow; never ship an admin
 key in a browser bundle. Replace these deployment-specific values before running:</p>
-<p>```ts doc-test=compile
-import { HonuaClient } from "@honua/sdk-js/honua";</p>
-<p>const client = new HonuaClient({
-  baseUrl: "https://your-honua-server.example",
-  transport: "grpc-web",
-  bearerToken: "<short-lived-user-access-token>",
-});
-const page = await client.queryFeatures({
-  serviceId: "parcels",
-  layerId: 0,
-  where: "1=1",
-  outFields: ["*"],
-  returnGeometry: true,
-  resultRecordCount: 10,
-});
-console.log(page.features);
-```</p>
+<div class="highlight"><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">createHonua</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@honua/sdk"</span><span class="p">;</span>
+
+<span class="kd">const</span><span class="w"> </span><span class="nx">honua</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">createHonua</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">baseUrl</span><span class="o">:</span><span class="w"> </span><span class="s2">"https://your-honua-server.example"</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">transport</span><span class="o">:</span><span class="w"> </span><span class="s2">"grpc-web"</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">token</span><span class="o">:</span><span class="w"> </span><span class="s2">"&lt;short-lived-user-access-token&gt;"</span><span class="p">,</span>
+<span class="p">});</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">page</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">honua</span><span class="p">.</span><span class="nx">layer</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">).</span><span class="nx">query</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">limit</span><span class="o">:</span><span class="w"> </span><span class="kt">10</span><span class="p">,</span>
+<span class="p">});</span>
+<span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">page</span><span class="p">.</span><span class="nx">features</span><span class="p">);</span>
+</code></pre></div>
 <p>The endpoint must actually expose gRPC-Web; an ordinary REST endpoint or an
-HTTP/2-only native gRPC listener is insufficient. Configure token renewal through
-the SDK's auth provider for a long-running session. Setting <code>transport</code> explicitly
-matters: the JavaScript client's default remains REST for existing applications.</p>
+HTTP/2-only native gRPC listener is insufficient. For long-running sessions,
+pass a token callback to <code>token</code> (for example
+<code>token: (refused) =&gt; (refused ? refreshToken() : currentToken())</code>). Setting
+<code>transport: "grpc-web"</code> explicitly matters so the client selects binary
+gRPC-Web instead of HTTP REST. For low-level binary framing, use
+<code>@honua/sdk/grpc-web</code>.</p>
 <h2 id="public-files-and-private-snapshots">Public files and private snapshots<a class="headerlink" href="#public-files-and-private-snapshots" title="Permanent link">&para;</a></h2>
 <p>Ordinary gRPC calls are POST requests and are not CDN-cacheable. Publish public,
 read-heavy data as versioned files, then use a format-aware reader that requests

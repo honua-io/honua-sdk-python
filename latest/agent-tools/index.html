@@ -1969,9 +1969,9 @@
 <p><code>honua_sdk.agent_tools</code> provides JSON-Schema tool definitions, strict read-only
 safety guardrails, and a deterministic execution wrapper (<code>HonuaAgentToolkit</code>)
 for LLM and MCP hosts driving <code>honua-sdk</code> and <code>honua-admin</code>.</p>
-<p>It mirrors the safety invariants of <code>@honua/sdk-js/agent-tools</code> and
-<code>@honua/sdk-js/agent-safety</code> while keeping <code>honua_sdk</code>'s top-level namespace
-compact: import everything from <code>honua_sdk.agent_tools</code>.</p>
+<p>It mirrors the safety invariants of <code>@honua/sdk/agent-tools</code> while keeping
+<code>honua_sdk</code>'s top-level namespace compact: import everything from
+<code>honua_sdk.agent_tools</code>.</p>
 <h2 id="quickstart-read-only-default">Quickstart (read-only default)<a class="headerlink" href="#quickstart-read-only-default" title="Permanent link">&para;</a></h2>
 <p>By default, <code>AgentSafetyPolicy()</code> disables all mutations (<code>allow_mutations=False</code>),
 caps feature results to <code>1000</code>, enforces a <code>1 MiB</code> response byte budget, blocks

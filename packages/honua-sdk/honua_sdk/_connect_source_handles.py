@@ -52,11 +52,14 @@ def _resolve_geoparquet_max_bytes(max_bytes: int | None) -> int:
     return max_bytes
 
 
+def _is_queryable_inspection(inspection: SourceInspection) -> bool:
+    has_layer = inspection.service_id is not None and inspection.layer_id is not None
+    return has_layer or inspection.collection_id is not None
+
+
 def _geoparquet_request_target(url: str) -> tuple[str, dict[str, str] | None]:
     parts = urlsplit(url)
-    path = parts.path or "/"
-    params = dict(parse_qsl(parts.query, keep_blank_values=True))
-    return path, (params or None)
+    return parts.path or "/", dict(parse_qsl(parts.query, keep_blank_values=True)) or None
 
 
 def _filter_persistent_query_params(
@@ -216,16 +219,8 @@ class ConnectedSource:
     def open_cog(self) -> CogSession:
         return self._client.cog().open_url(self._inspection.url)
 
-    def _has_queryable_source(self) -> bool:
-        return (
-            self._inspection.service_id is not None and self._inspection.layer_id is not None
-        ) or self._inspection.collection_id is not None
-
     def _fetch_geoparquet_bytes(
-        self,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        max_bytes: int | None = None,
+        self, *, timeout: float | httpx.Timeout | None = None, max_bytes: int | None = None
     ) -> bytes:
         budget = _resolve_geoparquet_max_bytes(max_bytes)
         path, params = _geoparquet_request_target(self._inspection.url)
@@ -235,40 +230,26 @@ class ConnectedSource:
                 raise to_http_error(response)
             return _read_bounded(response, budget)
 
-    def to_arrow(
-        self,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        max_bytes: int | None = None,
-    ) -> pa.Table:
+    def to_arrow(self, *, timeout: float | httpx.Timeout | None = None, max_bytes: int | None = None) -> pa.Table:
         """Read a connected GeoParquet (v1.1 / v2.0) file or layer/collection into a :class:`pyarrow.Table`."""
         if self.protocol == "geoparquet":
             from .arrow import decode_parquet, ensure_pyarrow  # noqa: PLC0415
 
             ensure_pyarrow()
             return decode_parquet(self._fetch_geoparquet_bytes(timeout=timeout, max_bytes=max_bytes))
-        if self._has_queryable_source():
+        if _is_queryable_inspection(self._inspection):
             return self.source().to_arrow(timeout=timeout)
-        raise ValueError(
-            f"Connected {self.protocol!r} URL does not support GeoParquet or columnar Arrow reads."
-        )
+        raise ValueError(f"Connected {self.protocol!r} URL does not support GeoParquet or columnar Arrow reads.")
 
-    def to_geodataframe(
-        self,
-        *,
-        crs: Any = None,
-        timeout: float | httpx.Timeout | None = None,
-    ) -> gpd.GeoDataFrame:
+    def to_geodataframe(self, *, crs: Any = None, timeout: float | httpx.Timeout | None = None) -> gpd.GeoDataFrame:
         """Read a connected GeoParquet (v1.1 / v2.0) file or layer/collection into a GeoDataFrame."""
         if self.protocol == "geoparquet":
             from .geopandas import parquet_to_geodataframe  # noqa: PLC0415
 
             return parquet_to_geodataframe(self._fetch_geoparquet_bytes(timeout=timeout), crs=crs)
-        if self._has_queryable_source():
+        if _is_queryable_inspection(self._inspection):
             return self.source().to_geodataframe(crs=crs, timeout=timeout)
-        raise ValueError(
-            f"Connected {self.protocol!r} URL does not support GeoParquet or GeoDataFrame reads."
-        )
+        raise ValueError(f"Connected {self.protocol!r} URL does not support GeoParquet or GeoDataFrame reads.")
 
     def close(self) -> None:
         self._client.close()
@@ -339,16 +320,8 @@ class AsyncConnectedSource:
     def open_cog(self) -> AsyncCogSession:
         return self._client.cog().open_url(self._inspection.url)
 
-    def _has_queryable_source(self) -> bool:
-        return (
-            self._inspection.service_id is not None and self._inspection.layer_id is not None
-        ) or self._inspection.collection_id is not None
-
     async def _fetch_geoparquet_bytes(
-        self,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        max_bytes: int | None = None,
+        self, *, timeout: float | httpx.Timeout | None = None, max_bytes: int | None = None
     ) -> bytes:
         budget = _resolve_geoparquet_max_bytes(max_bytes)
         path, params = _geoparquet_request_target(self._inspection.url)
@@ -358,40 +331,28 @@ class AsyncConnectedSource:
                 raise to_http_error(response)
             return await _read_bounded_async(response, budget)
 
-    async def to_arrow(
-        self,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        max_bytes: int | None = None,
-    ) -> pa.Table:
+    async def to_arrow(self, *, timeout: float | httpx.Timeout | None = None, max_bytes: int | None = None) -> pa.Table:
         """Read a connected GeoParquet (v1.1 / v2.0) file or layer/collection into a :class:`pyarrow.Table`."""
         if self.protocol == "geoparquet":
             from .arrow import decode_parquet, ensure_pyarrow  # noqa: PLC0415
 
             ensure_pyarrow()
             return decode_parquet(await self._fetch_geoparquet_bytes(timeout=timeout, max_bytes=max_bytes))
-        if self._has_queryable_source():
+        if _is_queryable_inspection(self._inspection):
             return await self.source().to_arrow(timeout=timeout)
-        raise ValueError(
-            f"Connected {self.protocol!r} URL does not support GeoParquet or columnar Arrow reads."
-        )
+        raise ValueError(f"Connected {self.protocol!r} URL does not support GeoParquet or columnar Arrow reads.")
 
     async def to_geodataframe(
-        self,
-        *,
-        crs: Any = None,
-        timeout: float | httpx.Timeout | None = None,
+        self, *, crs: Any = None, timeout: float | httpx.Timeout | None = None
     ) -> gpd.GeoDataFrame:
         """Read a connected GeoParquet (v1.1 / v2.0) file or layer/collection into a GeoDataFrame."""
         if self.protocol == "geoparquet":
             from .geopandas import parquet_to_geodataframe  # noqa: PLC0415
 
             return parquet_to_geodataframe(await self._fetch_geoparquet_bytes(timeout=timeout), crs=crs)
-        if self._has_queryable_source():
+        if _is_queryable_inspection(self._inspection):
             return await self.source().to_geodataframe(crs=crs, timeout=timeout)
-        raise ValueError(
-            f"Connected {self.protocol!r} URL does not support GeoParquet or GeoDataFrame reads."
-        )
+        raise ValueError(f"Connected {self.protocol!r} URL does not support GeoParquet or GeoDataFrame reads.")
 
     async def aclose(self) -> None:
         await self._client.close()

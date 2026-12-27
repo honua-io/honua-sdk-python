@@ -15,12 +15,7 @@ _GEOARROW_EXTENSION_NAME_KEY = "ARROW:extension:name"
 _GEOARROW_EXTENSION_METADATA_KEY = "ARROW:extension:metadata"
 _GEOARROW_PREFIX = "geoarrow."
 _PARQUET_NATIVE_GEOMETRY_EXTENSIONS = frozenset(
-    {
-        "parquet.geometry",
-        "parquet.geography",
-        "arrow.parquet.geometry",
-        "arrow.parquet.geography",
-    }
+    {"parquet.geometry", "parquet.geography", "arrow.parquet.geometry", "arrow.parquet.geography"}
 )
 _PARQUET_MAGIC = b"PAR1"
 
@@ -46,21 +41,17 @@ def _is_geometry_extension(ext_name: str | None) -> bool:
 
 
 def _field_extension_metadata(field: Any) -> Mapping[str, Any] | None:
-    parsed = _parse_json_metadata(_schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_METADATA_KEY))
-    if parsed is not None:
+    raw_meta = _schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_METADATA_KEY)
+    if (parsed := _parse_json_metadata(raw_meta)) is not None:
         return parsed
     serializer = getattr(getattr(field, "type", None), "__arrow_ext_serialize__", None)
-    if callable(serializer):
-        try:
-            raw = serializer()
-        except (AttributeError, RuntimeError, TypeError, ValueError):
-            return None
-        if isinstance(raw, bytes):
-            try:
-                return _parse_json_metadata(raw.decode("utf-8"))
-            except UnicodeDecodeError:
-                return None
-    return None
+    if not callable(serializer):
+        return None
+    try:
+        raw = serializer()
+        return _parse_json_metadata(raw.decode("utf-8")) if isinstance(raw, bytes) else None
+    except (AttributeError, RuntimeError, TypeError, UnicodeDecodeError, ValueError):
+        return None
 
 
 def _schema_metadata_str(metadata: Mapping[Any, Any] | None, key: str) -> str | None:

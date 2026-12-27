@@ -411,7 +411,7 @@ def test_geometry_only_arrow_projection_keeps_rows_and_response_crs() -> None:
     assert frame.crs.to_epsg() == 3857
 
 
-def test_geoparquet_v2_geo_metadata_and_native_extension_types() -> None:
+def test_geoparquet_v2_geo_metadata_defaults_crs84() -> None:
     import io
 
     pa = pytest.importorskip("pyarrow")
@@ -420,11 +420,9 @@ def test_geoparquet_v2_geo_metadata_and_native_extension_types() -> None:
     shapely = pytest.importorskip("shapely")
     from shapely.geometry import Point
 
-    from honua_sdk.geopandas import arrow_to_geodataframe, parquet_to_geodataframe
+    from honua_sdk.geopandas import parquet_to_geodataframe
 
     pt_wkb = shapely.to_wkb(Point(-157.85, 21.30))
-
-    # 1) GeoParquet 2.0.0 with explicit geo schema metadata (omitted CRS -> OGC:CRS84 / EPSG:4326)
     v2_geo_meta = {
         "version": "2.0.0",
         "primary_column": "geom",
@@ -445,8 +443,15 @@ def test_geoparquet_v2_geo_metadata_and_native_extension_types() -> None:
     assert gdf_v2.crs.to_epsg() == 4326
     assert gdf_v2.geometry.iloc[0].geom_type == "Point"
 
-    # 2) Native Parquet extension types (parquet.geometry, parquet.geography, arrow.parquet.geometry)
-    #    with NO 'geo' schema metadata at all
+
+def test_geoparquet_v2_native_extension_types() -> None:
+    pa = pytest.importorskip("pyarrow")
+    shapely = pytest.importorskip("shapely")
+    from shapely.geometry import Point
+
+    from honua_sdk.geopandas import arrow_to_geodataframe
+
+    pt_wkb = shapely.to_wkb(Point(-157.85, 21.30))
     for ext_name, ext_meta, expected_epsg in (
         (b"parquet.geometry", json.dumps({"crs": "EPSG:3857"}).encode("utf-8"), 3857),
         (b"parquet.geography", json.dumps({"algorithm": "spherical"}).encode("utf-8"), 4326),
@@ -462,17 +467,11 @@ def test_geoparquet_v2_geo_metadata_and_native_extension_types() -> None:
                 pa.field(
                     "location",
                     pa.binary(),
-                    metadata={
-                        b"ARROW:extension:name": ext_name,
-                        b"ARROW:extension:metadata": ext_meta,
-                    },
+                    metadata={b"ARROW:extension:name": ext_name, b"ARROW:extension:metadata": ext_meta},
                 ),
             ]
         )
-        native_table = pa.table(
-            [pa.array([7], type=pa.int64()), pa.array([pt_wkb], type=pa.binary())],
-            schema=native_schema,
-        )
+        native_table = pa.table([pa.array([7], type=pa.int64()), pa.array([pt_wkb], type=pa.binary())], schema=native_schema)
         assert native_table.schema.metadata is None
         gdf_native = arrow_to_geodataframe(native_table)
         assert gdf_native.geometry.name == "location"

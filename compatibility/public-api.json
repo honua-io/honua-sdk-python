@@ -7628,6 +7628,12 @@
         },
         "HonuaGpLayerNameError": {
           "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
           "module": "honua_gp._errors",
           "qualname": "HonuaGpLayerNameError",
           "signature": "(function: 'str', *, layers: 'str', compat_anchor: 'str | None') -> 'None'"

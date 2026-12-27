@@ -20,7 +20,8 @@ from ._transfer_models import DEFAULT_MAX_EXPORT_BYTES
 def check_export_is_complete(response: httpx.Response, bytes_written: int) -> None:
     """Refuse a body shorter or longer than its declared ``Content-Length``."""
     declared = response.headers.get("content-length", "").strip()
-    if not declared.isdecimal() or response.headers.get("content-encoding", "identity").lower() != "identity":
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if not (declared.isascii() and declared.isdigit()) or encoding != "identity":
         return
     if bytes_written != int(declared):
         raise HonuaTransportError(f"The export stopped after {bytes_written} of {declared} bytes.")

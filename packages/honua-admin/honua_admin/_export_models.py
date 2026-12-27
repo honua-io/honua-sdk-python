@@ -44,11 +44,11 @@ class LayerExportRequest:
     def __post_init__(self) -> None:
         if not isinstance(self.service_name, str) or not self.service_name.strip():
             raise ValueError("service_name must be a non-empty string.")
-        if isinstance(self.layer_index, bool) or self.layer_index < 0:
+        if isinstance(self.layer_index, bool) or not isinstance(self.layer_index, int) or self.layer_index < 0:
             raise ValueError("layer_index must be a non-negative integer.")
         if not isinstance(self.format, str) or not self.format.strip():
             raise ValueError("format must be a non-empty string.")
-        if isinstance(self.max_bytes, bool) or self.max_bytes < 1:
+        if isinstance(self.max_bytes, bool) or not isinstance(self.max_bytes, int) or self.max_bytes < 1:
             raise ValueError("max_bytes must be a positive integer.")
 
 
@@ -194,11 +194,11 @@ def transfer_request_kwargs(options: TransferRequestOptions | None) -> dict[str,
     return {"timeout": options.timeout, "extra_headers": options.extra_headers}
 
 
-def require_json_object(payload: Any, label: str) -> Mapping[str, Any]:
+def require_json_object(payload: Any, label: str, *, status_code: int = 200) -> Mapping[str, Any]:
     """Ensure a decoded response payload is a JSON object."""
     if not isinstance(payload, Mapping):
         message = f"Expected JSON object in {label} response, got {type(payload).__name__}."
-        raise HonuaResponseError(200, message, body=payload)
+        raise HonuaResponseError(status_code, message, body=payload)
     return payload
 
 

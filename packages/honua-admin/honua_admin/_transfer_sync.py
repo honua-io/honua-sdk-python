@@ -276,7 +276,9 @@ class AdminTransferMixin:
             with self._client.stream(**kwargs) as response:
                 if response.status_code == HTTPStatus.ACCEPTED:
                     _read_bounded(response, MAX_ACCEPTED_BODY_BYTES)
-                    payload = require_json_object(_endpoints.unwrap_envelope(response), "export accepted")
+                    payload = require_json_object(
+                        _endpoints.unwrap_envelope(response), "export accepted", status_code=HTTPStatus.ACCEPTED
+                    )
                     accepted = decode_model(ExportAcceptedResponse.from_dict, payload)
                     return LayerExportResult(status="queued", accepted=accepted)
                 return self._consume_export_response(response, target)
@@ -337,6 +339,8 @@ class AdminTransferMixin:
         head = bytearray()
         head_limit = min(MAX_ERROR_REPORT_BYTES, target.max_bytes)
         for chunk in chunks:
+            if len(head) + len(chunk) > target.max_bytes:
+                raise HonuaError(f"Export exceeded {target.max_bytes}-byte limit.")
             head += chunk
             if len(head) >= head_limit:
                 break

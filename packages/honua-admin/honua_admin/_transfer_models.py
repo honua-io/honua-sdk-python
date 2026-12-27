@@ -72,6 +72,14 @@ def _opt_float(data: Mapping[str, Any], key: str) -> float | None:
     return float(value)
 
 
+def _parse_bool(raw: Any) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return raw.strip().lower() in {"true", "1", "yes"}
+    return bool(raw)
+
+
 def _str_tuple(raw: Any) -> tuple[str, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
@@ -106,7 +114,7 @@ class TransferRequestOptions:
     max_bytes: int = DEFAULT_MAX_EXPORT_BYTES
 
     def __post_init__(self) -> None:
-        if isinstance(self.max_bytes, bool) or self.max_bytes < 1:
+        if isinstance(self.max_bytes, bool) or not isinstance(self.max_bytes, int) or self.max_bytes < 1:
             raise ValueError("max_bytes must be a positive integer.")
 
 
@@ -279,7 +287,7 @@ class ImportJobStatus:
             detected_srid=_opt_int(d, "detected_srid"),
             source_srid=_opt_int(d, "source_srid"),
             stored_srid=_opt_int(d, "stored_srid"),
-            reprojected=bool(d.get("reprojected", False)),
+            reprojected=_parse_bool(d.get("reprojected", False)),
             service_name=_opt_str(d, "service_name"),
             published_layer_id=published_layer_id,
             started_at=_opt_str(d, "started_at"),

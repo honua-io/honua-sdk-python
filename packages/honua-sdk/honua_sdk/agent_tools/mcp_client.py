@@ -24,6 +24,13 @@ from ._mcp_models import (
     McpResourceInfo,
     McpToolInfo,
 )
+from ._mcp_prompt_models import (
+    McpGetPromptResult,
+    McpListPromptsResult,
+    McpPromptArgument,
+    McpPromptInfo,
+    McpPromptMessage,
+)
 
 __all__ = [
     "DEFAULT_MCP_MAX_RESPONSE_BYTES",
@@ -37,10 +44,15 @@ __all__ = [
     "McpClientConfig",
     "McpContentBlock",
     "McpErrorDetails",
+    "McpGetPromptResult",
     "McpImplementationInfo",
     "McpInitializeResult",
+    "McpListPromptsResult",
     "McpListResourcesResult",
     "McpListToolsResult",
+    "McpPromptArgument",
+    "McpPromptInfo",
+    "McpPromptMessage",
     "McpReadResourceResult",
     "McpResourceContent",
     "McpResourceInfo",

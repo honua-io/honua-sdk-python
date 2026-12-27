@@ -26,6 +26,34 @@ def _rpc_result(rpc_id: Any, result: dict[str, Any]) -> httpx.Response:
     return httpx.Response(200, json={"jsonrpc": "2.0", "id": rpc_id, "result": result})
 
 
+def _dispatch_prompt_rpc(rpc_method: str, rpc_id: Any, body: dict[str, Any]) -> httpx.Response | None:
+    if rpc_method == "prompts/list":
+        return _rpc_result(
+            rpc_id,
+            {
+                "prompts": [
+                    {
+                        "name": "spatial_summary",
+                        "description": "Summarize spatial query results",
+                        "arguments": [{"name": "layer", "description": "Layer id", "required": True}],
+                    }
+                ],
+                "nextCursor": "p-cur-2",
+            },
+        )
+    if rpc_method == "prompts/get":
+        args = body.get("params", {}).get("arguments") or {}
+        layer = args.get("layer", "default")
+        return _rpc_result(
+            rpc_id,
+            {
+                "description": "Summarize spatial query results",
+                "messages": [{"role": "user", "content": {"type": "text", "text": f"Summarize layer {layer}."}}],
+            },
+        )
+    return None
+
+
 def _dispatch_mcp_rpc(body: dict[str, Any]) -> httpx.Response:
     rpc_method = body.get("method")
     rpc_id = body.get("id")
@@ -67,6 +95,9 @@ def _dispatch_mcp_rpc(body: dict[str, Any]) -> httpx.Response:
         return _rpc_result(rpc_id, {"resources": [{"uri": "honua://services/parcels", "name": "Parcels"}]})
     if rpc_method == "resources/read":
         return _rpc_result(rpc_id, {"contents": [{"uri": "honua://services/parcels", "text": '{"layers":[0]}'}]})
+    prompt_resp = _dispatch_prompt_rpc(str(rpc_method), rpc_id, body)
+    if prompt_resp is not None:
+        return prompt_resp
     return httpx.Response(500, json={"error": {"code": -32603, "message": "Internal error"}})
 
 
@@ -98,6 +129,17 @@ def test_sync_mcp_client_full_lifecycle() -> None:
         assert client.list_resources().resources[0].uri == "honua://services/parcels"
         assert client.read_resource("honua://services/parcels").contents[0].text == '{"layers":[0]}'
 
+        prompts = client.list_prompts(cursor="p-cur-1")
+        assert prompts.next_cursor == "p-cur-2"
+        assert prompts.prompts[0].name == "spatial_summary"
+        assert prompts.prompts[0].arguments[0].required is True
+        rendered = client.get_prompt("spatial_summary", {"layer": "parcels"})
+        assert rendered.description == "Summarize spatial query results"
+        assert rendered.messages[0].role == "user"
+        assert rendered.messages[0].content.text == "Summarize layer parcels."
+        with pytest.raises(ValueError, match="Prompt name must be a non-empty string"):
+            client.get_prompt("   ")
+
         with pytest.raises(HonuaMcpError) as exc_info:
             client.call_tool("fail_rpc")
         assert exc_info.value.rpc_code == -32602
@@ -115,6 +157,12 @@ async def test_async_mcp_client_lifecycle_and_size_bound() -> None:
         assert (await client.call_tool("honua_query_features")).structured_content == {"count": 3}
         assert len((await client.list_resources()).resources) == 1
         assert len((await client.read_resource("honua://services/parcels")).contents) == 1
+        prompts = await client.list_prompts()
+        assert prompts.prompts[0].name == "spatial_summary"
+        rendered = await client.get_prompt("spatial_summary", {"layer": "zoning"})
+        assert rendered.messages[0].content.text == "Summarize layer zoning."
+        with pytest.raises(ValueError, match="Prompt name must be a non-empty string"):
+            await client.get_prompt("")
         await client.terminate_session()
 
     small_cfg = McpClientConfig(endpoint_url="https://demo.honua.io/mcp", max_response_bytes=64)

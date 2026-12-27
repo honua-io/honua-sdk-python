@@ -26,6 +26,34 @@ def _rpc_result(rpc_id: Any, result: dict[str, Any]) -> httpx.Response:
     return httpx.Response(200, json={"jsonrpc": "2.0", "id": rpc_id, "result": result})
 
 
+def _dispatch_prompt_rpc(rpc_method: str, rpc_id: Any, body: dict[str, Any]) -> httpx.Response | None:
+    if rpc_method == "prompts/list":
+        return _rpc_result(
+            rpc_id,
+            {
+                "prompts": [
+                    {
+                        "name": "spatial_summary",
+                        "description": "Summarize spatial query results",
+                        "arguments": [{"name": "layer", "description": "Layer id", "required": True}],
+                    }
+                ],
+                "nextCursor": "p-cur-2",
+            },
+        )
+    if rpc_method == "prompts/get":
+        args = body.get("params", {}).get("arguments") or {}
+        layer = args.get("layer", "default")
+        return _rpc_result(
+            rpc_id,
+            {
+                "description": "Summarize spatial query results",
+                "messages": [{"role": "user", "content": {"type": "text", "text": f"Summarize layer {layer}."}}],
+            },
+        )
+    return None
+
+
 def _dispatch_mcp_rpc(body: dict[str, Any]) -> httpx.Response:
     rpc_method = body.get("method")
     rpc_id = body.get("id")
@@ -67,35 +95,9 @@ def _dispatch_mcp_rpc(body: dict[str, Any]) -> httpx.Response:
         return _rpc_result(rpc_id, {"resources": [{"uri": "honua://services/parcels", "name": "Parcels"}]})
     if rpc_method == "resources/read":
         return _rpc_result(rpc_id, {"contents": [{"uri": "honua://services/parcels", "text": '{"layers":[0]}'}]})
-    if rpc_method == "prompts/list":
-        return _rpc_result(
-            rpc_id,
-            {
-                "prompts": [
-                    {
-                        "name": "spatial_summary",
-                        "description": "Summarize spatial query results",
-                        "arguments": [{"name": "layer", "description": "Layer id", "required": True}],
-                    }
-                ],
-                "nextCursor": "p-cur-2",
-            },
-        )
-    if rpc_method == "prompts/get":
-        args = body.get("params", {}).get("arguments") or {}
-        layer = args.get("layer", "default")
-        return _rpc_result(
-            rpc_id,
-            {
-                "description": "Summarize spatial query results",
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": {"type": "text", "text": f"Summarize layer {layer}."},
-                    }
-                ],
-            },
-        )
+    prompt_resp = _dispatch_prompt_rpc(str(rpc_method), rpc_id, body)
+    if prompt_resp is not None:
+        return prompt_resp
     return httpx.Response(500, json={"error": {"code": -32603, "message": "Internal error"}})
 
 

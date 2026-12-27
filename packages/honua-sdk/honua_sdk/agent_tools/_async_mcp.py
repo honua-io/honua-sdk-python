@@ -33,19 +33,21 @@ from ._mcp_models import (
     McpClientConfig,
     McpContentBlock,
     McpErrorDetails,
-    McpGetPromptResult,
     McpImplementationInfo,
     McpInitializeResult,
-    McpListPromptsResult,
     McpListResourcesResult,
     McpListToolsResult,
-    McpPromptArgument,
-    McpPromptInfo,
-    McpPromptMessage,
     McpReadResourceResult,
     McpResourceContent,
     McpResourceInfo,
     McpToolInfo,
+)
+from ._mcp_prompt_models import (
+    McpGetPromptResult,
+    McpListPromptsResult,
+    McpPromptArgument,
+    McpPromptInfo,
+    McpPromptMessage,
 )
 
 # gen_sync: async-only-start

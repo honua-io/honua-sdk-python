@@ -115,12 +115,12 @@ after committed edits.
 
 ## Browser setup: gRPC-Web
 
-Browsers use gRPC-Web rather than a native HTTP/2 gRPC channel. The JavaScript
-SDK uses the Connect libraries with the **gRPC-Web transport**; this does not
-require or imply support for the separate Connect protocol.
+Browsers use gRPC-Web rather than a native HTTP/2 gRPC channel. `@honua/sdk`
+uses zero-dependency binary gRPC-Web framing over `fetch` — no extra
+`@bufbuild/*` or `@connectrpc/*` runtime packages are required.
 
 ```bash
-npm install @honua/sdk-js @bufbuild/protobuf@^2 @connectrpc/connect@^2 @connectrpc/connect-web@^2
+npm install @honua/sdk
 ```
 
 Configure the deployment's HTTPS gRPC-Web endpoint and allow the application's
@@ -128,29 +128,27 @@ origin, authorization headers and gRPC-Web response headers in its CORS policy.
 Use a short-lived user access token from your sign-in flow; never ship an admin
 key in a browser bundle. Replace these deployment-specific values before running:
 
-```ts doc-test=compile
-import { HonuaClient } from "@honua/sdk-js/honua";
+```ts
+import { createHonua } from "@honua/sdk";
 
-const client = new HonuaClient({
+const honua = createHonua({
   baseUrl: "https://your-honua-server.example",
   transport: "grpc-web",
-  bearerToken: "<short-lived-user-access-token>",
+  token: "<short-lived-user-access-token>",
 });
-const page = await client.queryFeatures({
-  serviceId: "parcels",
-  layerId: 0,
-  where: "1=1",
-  outFields: ["*"],
-  returnGeometry: true,
-  resultRecordCount: 10,
+const page = await honua.layer("parcels", 0).query({
+  limit: 10,
 });
 console.log(page.features);
 ```
 
 The endpoint must actually expose gRPC-Web; an ordinary REST endpoint or an
-HTTP/2-only native gRPC listener is insufficient. Configure token renewal through
-the SDK's auth provider for a long-running session. Setting `transport` explicitly
-matters: the JavaScript client's default remains REST for existing applications.
+HTTP/2-only native gRPC listener is insufficient. For long-running sessions,
+pass a token callback to `token` (for example
+`token: (refused) => (refused ? refreshToken() : currentToken())`). Setting
+`transport: "grpc-web"` explicitly matters so the client selects binary
+gRPC-Web instead of HTTP REST. For low-level binary framing, use
+`@honua/sdk/grpc-web`.
 
 ## Public files and private snapshots
 

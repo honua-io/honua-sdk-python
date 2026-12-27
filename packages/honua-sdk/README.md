@@ -164,7 +164,7 @@ Platform docs: [honua.io](https://honua.io) and
 
 Related: [honua-admin](https://github.com/honua-io/honua-sdk-python/tree/trunk/packages/honua-admin)
 (control-plane client),
-[honua-sdk-js](https://github.com/honua-io/honua-sdk-js) (JS/TS SDKs + MCP server),
+[honua-sdk-js](https://github.com/honua-io/honua-sdk-js) (JS/TS SDKs and agent skills),
 [honua-sdk-dotnet](https://github.com/honua-io/honua-sdk-dotnet) (.NET SDKs).
 
 ## Verify a release

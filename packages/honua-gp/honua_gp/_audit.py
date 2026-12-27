@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -70,6 +71,8 @@ def _redact_value(value: Any) -> Any:
 def _audited_leaf(value: Any) -> Any:
     if isinstance(value, str):
         return redact_audit_text(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return {"type": type(value).__name__}

@@ -68,7 +68,9 @@ def _geoservices_rings_to_geojson(
 
 def _geoservices_point_to_geojson(geom: Mapping[str, Any], *, dimensions: int) -> dict[str, Any] | None:
     x, y = geom.get("x"), geom.get("y")
-    if x is None or y is None:
+    if x is None or y is None or isinstance(x, bool) or isinstance(y, bool):
+        return None
+    if not (math.isfinite(float(x)) and math.isfinite(float(y))):
         return None
     has_z_coord = geom.get("z") is not None and geom.get("hasZ") is not False
     point_dims = _DIMENSIONS_3D if (dimensions == _DIMENSIONS_3D or has_z_coord) else _DIMENSIONS_2D
@@ -284,8 +286,11 @@ def _polygon_centroid(polygons: Sequence[Sequence[Sequence[Sequence[Any]]]]) -> 
         for idx, ring in enumerate(polygon):
             if not ring:
                 continue
-            fallback_pts.extend((float(pt[0]), float(pt[1])) for pt in ring if len(pt) >= _DIMENSIONS_2D)
-            area, cx_term, cy_term = _ring_centroid_terms(ring)
+            pts = [pt for pt in ring if len(pt) >= _DIMENSIONS_2D]
+            if not pts:
+                continue
+            fallback_pts.extend((float(pt[0]), float(pt[1])) for pt in pts)
+            area, cx_term, cy_term = _ring_centroid_terms(pts)
             if area == 0.0:
                 continue
             sign = 1.0 if idx == 0 else -1.0

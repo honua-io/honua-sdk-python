@@ -27,6 +27,7 @@ OGC job status vocabulary (from honua-server's
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ from typing import Any
 
 from honua_sdk._geoprocessing_lifecycle import NOT_STARTED_HINT
 
-from ._errors import ExecuteError
+from ._errors import ExecuteError, HonuaGpConfigurationError
 
 # Terminal OGC job states. ``successful`` is the only non-error terminal state.
 _TERMINAL_OK = "successful"
@@ -87,6 +88,23 @@ def _status(payload: Mapping[str, Any]) -> str:
     return status.lower() if isinstance(status, str) else ""
 
 
+def _validate_polling(function: str, poll_interval: float, timeout: float) -> None:
+    if (
+        isinstance(poll_interval, bool)
+        or not isinstance(poll_interval, (int, float))
+        or not math.isfinite(poll_interval)
+        or poll_interval < 0
+    ):
+        raise HonuaGpConfigurationError(f"{function} poll_interval={poll_interval!r} must be finite and >= 0.")
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout < 0
+    ):
+        raise HonuaGpConfigurationError(f"{function} timeout={timeout!r} must be finite and >= 0.")
+
+
 def submit_and_wait(
     processes: Any,
     process_id: str,
@@ -109,7 +127,7 @@ def submit_and_wait(
     Raises :class:`~honua_gp._errors.ExecuteError` when the job fails, is
     dismissed, or the poll loop exceeds ``timeout``.
     """
-
+    _validate_polling(function, poll_interval, timeout)
     response = processes.execute(process_id, {"inputs": dict(inputs)})
     if not isinstance(response, Mapping):
         raise ExecuteError(
@@ -145,7 +163,8 @@ def submit_and_wait(
     deadline = time.monotonic() + timeout
     status_info: Mapping[str, Any] = response
     while True:
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             # Never cancel a server-side job on client timeout: keep its id so callers can resume polling.
             timeout_error = ExecuteError(
                 f"{function} timed out after {timeout:g}s waiting for process "
@@ -157,7 +176,7 @@ def submit_and_wait(
             )
             timeout_error.job_id = job_id  # type: ignore[attr-defined]
             raise timeout_error
-        sleep(poll_interval)
+        sleep(min(poll_interval, remaining))
         polled = processes.job(job_id)
         if not isinstance(polled, Mapping):
             raise ExecuteError(

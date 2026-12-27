@@ -73,7 +73,11 @@ def _normalize_fields(
     if isinstance(raw_fields, str):
         items = [raw_fields]
     elif isinstance(raw_fields, Sequence) and not isinstance(raw_fields, (bytes, bytearray)):
-        items = [str(item) for item in raw_fields]
+        if not all(isinstance(item, str) for item in raw_fields):
+            raise HonuaGpConfigurationError(
+                f"{qualified} field_names must contain only strings; got {raw_fields!r}."
+            )
+        items = list(raw_fields)
     else:
         raise HonuaGpConfigurationError(
             f"{qualified} field_names must be a field name or sequence of field names; got {raw_fields!r}."
@@ -105,11 +109,14 @@ def _bind_export_args(qualified: str, args: Sequence[Any], kwargs: Mapping[str, 
     bound = bind_named_args(qualified, param_order, CallArgs(args, kwargs))
     if "in_table" not in bound or "field_names" not in bound:
         raise HonuaGpConfigurationError(f"{qualified} requires in_table and field_names arguments.")
+    in_table = bound["in_table"]
+    if not isinstance(in_table, str) or not in_table.strip():
+        raise HonuaGpConfigurationError(f"{qualified} in_table must be a non-empty string; got {in_table!r}.")
     allowed_tokens = _SUPPORTED_SHAPE_TOKENS if allow_geometry else frozenset()
     fields = _normalize_fields(bound["field_names"], qualified=qualified, allowed_shape_tokens=allowed_tokens)
     return _ExportSpec(
         qualified=qualified,
-        in_table=str(bound["in_table"]),
+        in_table=in_table.strip(),
         field_names=fields,
         where_clause=bound.get("where_clause"),
         spatial_reference=bound.get("spatial_reference"),
@@ -188,6 +195,18 @@ def _empty_column_dtype(field: str, schema_type: str | None) -> Any:
     return "O"
 
 
+_INT64_MIN = -(2**63)
+_INT64_MAX = 2**63 - 1
+
+
+def _fits_float(value: int | float) -> bool:
+    try:
+        float(value)
+    except OverflowError:
+        return False
+    return True
+
+
 def _infer_value_column_spec(col_values: list[Any], schema_type: str | None) -> tuple[Any, list[Any]]:
     non_null = [val for val in col_values if val is not None]
     has_null = len(non_null) < len(col_values)
@@ -196,12 +215,15 @@ def _infer_value_column_spec(col_values: list[Any], schema_type: str | None) -> 
     if not has_null and all(isinstance(val, bool) for val in non_null):
         return "?", col_values
     if not has_null and all(isinstance(val, int) and not isinstance(val, bool) for val in non_null):
-        return "i8", col_values
+        return ("i8" if all(_INT64_MIN <= val <= _INT64_MAX for val in non_null) else "O"), col_values
     if all(isinstance(val, (int, float)) and not isinstance(val, bool) for val in non_null):
         use_float = (
-            not has_null
-            or any(isinstance(val, float) for val in non_null)
-            or schema_type in _FLOAT_SCHEMA_TYPES
+            (
+                not has_null
+                or any(isinstance(val, float) for val in non_null)
+                or schema_type in _FLOAT_SCHEMA_TYPES
+            )
+            and all(_fits_float(val) for val in non_null)
         )
         coerced = [math.nan if val is None else float(val) for val in col_values] if use_float else col_values
         return ("f8" if use_float else "O"), coerced

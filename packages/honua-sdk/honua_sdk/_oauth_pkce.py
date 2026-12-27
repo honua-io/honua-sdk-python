@@ -119,6 +119,8 @@ class OAuth2PkceConfig:
             params["audience"] = self.audience
         for source in (self.additional_parameters, extra_params or {}):
             for key, value in source.items():
+                if key in _PROTECTED_AUTH_PARAMS:
+                    raise ValueError(f"Cannot override protected OAuth2 PKCE parameter {key!r}.")
                 if key and value:
                     params[key] = value
         parts = urlsplit(self.authorization_endpoint)
@@ -169,6 +171,11 @@ class OAuth2PkceConfig:
         return build_revocation_request(self, token)
 
 
+_PROTECTED_AUTH_PARAMS = frozenset(
+    {"response_type", "client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state"}
+)
+
+
 class StateCheck(Enum):
     """What to pass instead of the returned state."""
 
@@ -187,16 +194,22 @@ def _require_matching_state(received: str | StateCheck | None, auth_request: Pkc
 def extract_callback_code(callback_url: str, auth_request: PkceAuthorizationRequest) -> str:
     """Validate callback ``state`` (constant-time) and return the authorization ``code``."""
     query = parse_qs(urlsplit(callback_url).query, keep_blank_values=False)
+    state_values = query.get("state")
+    if state_values and (
+        len(state_values) != 1 or not hmac.compare_digest(state_values[0].encode(), auth_request.state.encode())
+    ):
+        raise OAuthError("state_mismatch", "OAuth2 callback state did not match the pending authorization request.")
     error_values = query.get("error")
     if error_values:
         desc_values = query.get("error_description")
         raise OAuthError(error_values[0], desc_values[0] if desc_values else None)
-    state_values = query.get("state")
-    if not state_values or not hmac.compare_digest(state_values[0].encode(), auth_request.state.encode()):
+    if not state_values:
         raise OAuthError("state_mismatch", "OAuth2 callback state did not match the pending authorization request.")
     code_values = query.get("code")
     if not code_values or not code_values[0].strip():
         raise OAuthError("missing_code", "OAuth2 callback URL did not include an authorization code.")
+    if len(code_values) != 1:
+        raise OAuthError("invalid_callback", "OAuth2 callback URL contained multiple authorization codes.")
     return code_values[0].strip()
 
 

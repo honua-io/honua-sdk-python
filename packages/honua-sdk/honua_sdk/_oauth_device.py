@@ -175,6 +175,10 @@ def parse_device_authorization(
         )
     interval = max(min_interval, _read_positive_number(payload, "interval", min_interval) or min_interval)
     reference = now or datetime.now(UTC)
+    try:
+        expires_at = reference + timedelta(seconds=expires_in)
+    except OverflowError as exc:
+        raise OAuthError("invalid_response", "Device authorization expires_in is out of range.") from exc
     return DeviceAuthorization(
         device_code=device_code,
         user_code=user_code,
@@ -182,7 +186,7 @@ def parse_device_authorization(
         verification_uri_complete=read_optional_str(payload, "verification_uri_complete"),
         expires_in=expires_in,
         interval=interval,
-        expires_at=reference + timedelta(seconds=expires_in),
+        expires_at=expires_at,
     )
 
 

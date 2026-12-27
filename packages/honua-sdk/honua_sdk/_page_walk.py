@@ -30,10 +30,14 @@ class PageWindow:
     start_key: Hashable | None = None
 
     def __post_init__(self) -> None:
-        if self.page_size <= 0:
+        if isinstance(self.page_size, bool) or not isinstance(self.page_size, int) or self.page_size <= 0:
             raise ValueError("page_size must be greater than zero.")
-        if self.limit is not None and self.limit < 0:
+        if self.limit is not None and (
+            isinstance(self.limit, bool) or not isinstance(self.limit, int) or self.limit < 0
+        ):
             raise ValueError("limit must be non-negative. Leave it out to read every row.")
+        if isinstance(self.start_offset, bool) or not isinstance(self.start_offset, int) or self.start_offset < 0:
+            raise ValueError("start_offset must be a non-negative integer.")
 
 
 @dataclass(frozen=True, slots=True)

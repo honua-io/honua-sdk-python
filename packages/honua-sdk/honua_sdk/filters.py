@@ -151,6 +151,22 @@ class BetweenExpr(FilterExpr):
         _check_scalar(self.high)
 
 
+def _has_balanced_parens(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _has_coordinates(text: str) -> bool:
+    return any(ch.isdigit() for ch in text)
+
+
 @dataclass(frozen=True, slots=True)
 class IntersectsExpr(FilterExpr):
     geometry_field: str
@@ -161,7 +177,7 @@ class IntersectsExpr(FilterExpr):
         if not isinstance(self.wkt, str) or not self.wkt.strip():
             raise ValueError("Spatial filter WKT must be a non-empty string.")
         cleaned = self.wkt.strip()
-        if not _WKT_RE.fullmatch(cleaned) or cleaned.count("(") != cleaned.count(")"):
+        if not _WKT_RE.fullmatch(cleaned) or not _has_balanced_parens(cleaned) or not _has_coordinates(cleaned):
             raise ValueError(f"Invalid or unsafe WKT geometry for spatial filter: {self.wkt!r}.")
 
 
@@ -233,7 +249,9 @@ def intersects_wkt(wkt: str, *, geometry_field: str = "geom") -> IntersectsExpr:
 
 def intersects_bbox(bbox: Sequence[float], *, geometry_field: str = "geom") -> IntersectsExpr:
     """Create a spatial intersection filter from ``(minx, miny, maxx, maxy)``."""
-    if len(bbox) != _BBOX_LEN or not all(math.isfinite(float(v)) for v in bbox):
+    if len(bbox) != _BBOX_LEN or any(
+        isinstance(v, bool) or not math.isfinite(float(v)) for v in bbox
+    ):
         raise ValueError("intersects_bbox() requires 4 finite coordinates (minx, miny, maxx, maxy).")
     minx, miny, maxx, maxy = (float(v) for v in bbox)
     wkt = (
@@ -345,16 +363,28 @@ def _odata_like(expr: LikeExpr) -> str:
     return f"{expr.field} eq {quoted}"
 
 
+def _split_and_spatial(expr: FilterExpr) -> tuple[FilterExpr | None, list[str]]:
+    if isinstance(expr, IntersectsExpr):
+        return (None, [expr.wkt])
+    if isinstance(expr, AndExpr):
+        left_expr, left_wkts = _split_and_spatial(expr.left)
+        right_expr, right_wkts = _split_and_spatial(expr.right)
+        wkts = left_wkts + right_wkts
+        if left_expr is None:
+            return (right_expr, wkts)
+        if right_expr is None:
+            return (left_expr, wkts)
+        return (AndExpr(left_expr, right_expr), wkts)
+    return (expr, [])
+
+
 def to_grpc_filter(expr: FilterExpr) -> tuple[str | None, str | None]:
     """Compile ``expr`` into ``(where_sql, intersects_wkt)`` for gRPC queries."""
-    if isinstance(expr, IntersectsExpr):
-        return (None, expr.wkt)
-    if isinstance(expr, AndExpr):
-        if isinstance(expr.left, IntersectsExpr):
-            return (to_geoservices_sql(expr.right), expr.left.wkt)
-        if isinstance(expr.right, IntersectsExpr):
-            return (to_geoservices_sql(expr.left), expr.right.wkt)
-    return (to_geoservices_sql(expr), None)
+    sql_expr, wkts = _split_and_spatial(expr)
+    if len(wkts) > 1:
+        raise ValueError("gRPC filters support at most one spatial predicate; got multiple spatial filters.")
+    where = to_geoservices_sql(sql_expr) if sql_expr is not None else None
+    return (where, wkts[0] if wkts else None)
 
 
 __all__ = [

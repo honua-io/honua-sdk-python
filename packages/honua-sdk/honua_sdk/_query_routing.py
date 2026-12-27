@@ -74,7 +74,9 @@ def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str
         "group_by": query.group_by,
         "return_distinct_values": query.return_distinct_values,
         "return_count_only": query.return_count_only and normalized_protocol not in COUNTED_PAGE_PROTOCOLS,
-        "geometry omission": not query.return_geometry and not query.return_count_only,
+        "include_geometry=False (leave include_geometry=True or omit it)": (
+            not query.return_geometry and not query.return_count_only
+        ),
         "bbox": normalized_protocol == "odata" and query.bbox is not None,
     }
     if normalized_protocol == "stac" and query_filter(query) is not None:

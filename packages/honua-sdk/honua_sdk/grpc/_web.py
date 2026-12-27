@@ -36,10 +36,7 @@ Deserializer = Callable[[bytes], Any]
 
 
 def grpc_web_base_url(target: str, scheme: str) -> str:
-    """Return the HTTP origin for a target, or the target itself when it is a URL.
-
-    A target names one address, and without a port it means port 443, as for a gRPC channel.
-    """
+    """Return the HTTP origin for a target, or the target itself when it is a URL (default port 443)."""
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
     address, *others = grpc_addresses(target)
@@ -240,8 +237,7 @@ class GrpcWebStreamCall:
         return next(self._messages)
 
     def cancel(self) -> bool:
-        close = getattr(self._messages, "close", None)
-        if close is not None:
+        if (close := getattr(self._messages, "close", None)) is not None:
             close()
         return True
 
@@ -317,9 +313,7 @@ class _AsyncUnaryUnary:
         messages = [message async for message in self._channel.stream(call)]
         if messages:
             return messages[0]
-        raise aio_error(
-            GrpcWebRpcError(_NO_MESSAGE)
-        )
+        raise aio_error(GrpcWebRpcError(_NO_MESSAGE))
 
 
 class _AsyncUnaryStream:

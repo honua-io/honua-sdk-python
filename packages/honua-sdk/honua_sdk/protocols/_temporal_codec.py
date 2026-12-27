@@ -259,18 +259,13 @@ def _attribution(payload: Mapping[str, Any]) -> TemporalAttribution | None:
         return None
     raw = _obj(payload, "attribution")
     return TemporalAttribution(
-        actor=_opt_str(raw, "actor"),
-        source=_str(raw, "source"),
-        operation=_opt_str(raw, "operation"),
-        source_id=_opt_str(raw, "sourceId"),
+        _opt_str(raw, "actor"), _str(raw, "source"), _opt_str(raw, "operation"), _opt_str(raw, "sourceId")
     )
 
 
 def _checkpoint(payload: Mapping[str, Any], key: str) -> ResolvedTemporalCheckpoint:
     raw = _obj(payload, key)
-    return ResolvedTemporalCheckpoint(
-        kind=_str(raw, "kind"), value=_opt_str(raw, "value"), generation=_int(raw, "generation")
-    )
+    return ResolvedTemporalCheckpoint(_str(raw, "kind"), _opt_str(raw, "value"), _int(raw, "generation"))
 
 
 def parse_capability(payload: Mapping[str, Any]) -> TemporalCapability:

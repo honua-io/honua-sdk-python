@@ -15,6 +15,7 @@ _PNG = b"\x89PNG\r\n\x1a\nimage"
 _WFS = '<wfs:{0} xmlns:wfs="http://www.opengis.net/wfs/2.0"/>'
 _COLLECTIONS: dict[str, Layer] = {
     "parcels": LAYERS["parcels", 0],
+    "maui-parcels": LAYERS["maui-parcels", 1],
     "buildings": LAYERS["stations", 0],
     "2": LAYERS["maui-zoning", 2],
 }

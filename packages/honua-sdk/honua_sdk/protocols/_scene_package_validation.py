@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import math
 import re
 from collections.abc import Iterable
 from datetime import datetime
@@ -45,10 +46,13 @@ def _is_valid_sha256(sha256: str | None) -> bool:
     return len(decoded) == _SHA256_BYTES
 
 
+_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+
+
 def _is_safe_relative_path(path: str | None) -> bool:
     if not path or not path.strip():
         return False
-    if "\\" in path or path.startswith("/"):
+    if "\x00" in path or "\\" in path or path.startswith("/") or _DRIVE_PREFIX_RE.match(path):
         return False
     if "://" in path:
         return False
@@ -141,6 +145,11 @@ def _validate_dates(
 
 def is_valid_extent(extent: HonuaSceneBounds) -> bool:
     """Whether a package can state *extent*, which must not cross the antimeridian."""
+    heights_invalid = (
+        (extent.min_height is not None and not math.isfinite(extent.min_height))
+        or (extent.max_height is not None and not math.isfinite(extent.max_height))
+        or (extent.min_height is not None and extent.max_height is not None and extent.min_height > extent.max_height)
+    )
     return not (
         not (-_MAX_LON <= extent.min_longitude <= _MAX_LON)
         or not (-_MAX_LON <= extent.max_longitude <= _MAX_LON)
@@ -148,7 +157,7 @@ def is_valid_extent(extent: HonuaSceneBounds) -> bool:
         or not (-_MAX_LAT <= extent.max_latitude <= _MAX_LAT)
         or extent.min_longitude > extent.max_longitude
         or extent.min_latitude > extent.max_latitude
-        or (extent.min_height is not None and extent.max_height is not None and extent.min_height > extent.max_height)
+        or heights_invalid
     )
 
 
@@ -172,7 +181,10 @@ def _validate_lod(lod: HonuaScenePackageLod | None, sink: _IssueSink) -> bool:
         or lod.min_zoom < 0
         or lod.max_zoom < 0
         or lod.min_zoom > lod.max_zoom
-        or (lod.max_geometric_error_meters is not None and lod.max_geometric_error_meters < 0)
+        or (
+            lod.max_geometric_error_meters is not None
+            and (not math.isfinite(lod.max_geometric_error_meters) or lod.max_geometric_error_meters < 0)
+        )
     )
     if invalid:
         sink.error(

@@ -50,17 +50,23 @@ def _serialize_demand_points(
     sr = {"wkid": in_sr} if in_sr is not None else None
     for idx, entry in enumerate(demand_points):
         if isinstance(entry, DemandPoint):
-            x = float(entry.x)
-            y = float(entry.y)
+            raw_x, raw_y = entry.x, entry.y
             weight = _positive_finite(entry.weight, f"demand_points[{idx}].weight")
             attrs: dict[str, Any] = {"Weight": weight}
             if entry.name is not None:
                 attrs["Name"] = entry.name
         else:
-            x, y = float(entry[0]), float(entry[1])
+            raw_x, raw_y = entry[0], entry[1]
             attrs = {"Weight": 1.0}
-        if not (math.isfinite(x) and math.isfinite(y)):
+        if (
+            isinstance(raw_x, bool)
+            or isinstance(raw_y, bool)
+            or not isinstance(raw_x, (int, float))
+            or not isinstance(raw_y, (int, float))
+            or not (math.isfinite(raw_x) and math.isfinite(raw_y))
+        ):
             raise HonuaRoutingError(f"demand_points[{idx}] coordinates must be finite numbers.")
+        x, y = float(raw_x), float(raw_y)
         geom: dict[str, Any] = {"x": x, "y": y}
         if sr is not None:
             geom["spatialReference"] = sr

@@ -81,7 +81,11 @@ def _normalize_axis(name: str, val: Any) -> CoverageAxis:
     raw_vals = val.get("values")
     vals = tuple(v for v in raw_vals if _is_scalar(v)) if isinstance(raw_vals, list) else ()
     raw_res = val.get("resolution")
-    res = float(raw_res) if isinstance(raw_res, (int, float)) and not isinstance(raw_res, bool) else None
+    res = (
+        float(raw_res)
+        if isinstance(raw_res, (int, float)) and not isinstance(raw_res, bool) and math.isfinite(raw_res)
+        else None
+    )
     return CoverageAxis(
         name=name,
         lower=val["lower"] if _is_scalar(val.get("lower")) else None,
@@ -112,7 +116,7 @@ def normalize_coverage_domain_set(collection: Mapping[str, Any]) -> CoverageDoma
         isinstance(bbox_list, list)
         and bbox_list
         and isinstance(bbox_list[0], list)
-        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bbox_list[0])
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in bbox_list[0])
     ):
         bbox = tuple(float(v) for v in bbox_list[0])
     crs = collection.get("storageCrs") if isinstance(collection.get("storageCrs"), str) else None

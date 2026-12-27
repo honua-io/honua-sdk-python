@@ -212,7 +212,12 @@ def next_link(page: Mapping[str, Any]) -> Mapping[str, Any] | None:
     if not isinstance(links, Sequence) or isinstance(links, (str, bytes)):
         return None
     for link in links:
-        if isinstance(link, Mapping) and str(link.get("rel")).lower() == "next" and isinstance(link.get("href"), str):
+        if (
+            isinstance(link, Mapping)
+            and str(link.get("rel")).lower() == "next"
+            and isinstance(link.get("href"), str)
+            and link["href"].strip()
+        ):
             return link
     return None
 

@@ -50,10 +50,18 @@ def _normalize_stop(point: RouteStop | tuple[float, float], label: str) -> Route
     if isinstance(point, RouteStop):
         stop = point
     elif isinstance(point, tuple) and len(point) == _COORD_PAIR_LEN:
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in point):
+            raise HonuaRoutingError(f"{label} coordinates must be finite numbers.")
         stop = RouteStop(float(point[0]), float(point[1]))
     else:
         raise HonuaRoutingError(f"{label} entries must be RouteStop or (x, y) tuples.")
-    if not (math.isfinite(stop.x) and math.isfinite(stop.y)):
+    if (
+        isinstance(stop.x, bool)
+        or isinstance(stop.y, bool)
+        or not isinstance(stop.x, (int, float))
+        or not isinstance(stop.y, (int, float))
+        or not (math.isfinite(stop.x) and math.isfinite(stop.y))
+    ):
         raise HonuaRoutingError(f"{label} coordinates must be finite numbers.")
     return stop
 
@@ -186,11 +194,20 @@ def build_od_matrix_form(
         "outputType": output_wire,
     }
     if opts.cutoff is not None:
-        if isinstance(opts.cutoff, bool) or not math.isfinite(opts.cutoff) or opts.cutoff <= 0:
+        if (
+            isinstance(opts.cutoff, bool)
+            or not isinstance(opts.cutoff, (int, float))
+            or not math.isfinite(opts.cutoff)
+            or opts.cutoff <= 0
+        ):
             raise HonuaRoutingError("cutoff must be a positive finite number.")
         form["defaultCutoff"] = str(opts.cutoff)
     if opts.target_destination_count is not None:
-        if isinstance(opts.target_destination_count, bool) or opts.target_destination_count <= 0:
+        if (
+            isinstance(opts.target_destination_count, bool)
+            or not isinstance(opts.target_destination_count, int)
+            or opts.target_destination_count <= 0
+        ):
             raise HonuaRoutingError("target_destination_count must be a positive integer.")
         form["defaultTargetDestinationCount"] = str(opts.target_destination_count)
     return _apply_common_options(form, opts)
@@ -198,7 +215,11 @@ def build_od_matrix_form(
 
 def _cost(value: Any) -> float | None:
     """A length, a time or a break; ``None`` when the server gives none, which is not the same as zero."""
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return (
+        float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        else None
+    )
 
 
 def _rank(value: Any) -> int | None:
@@ -209,14 +230,24 @@ def _int(value: Any) -> int:
     return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+def _is_finite_real(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _coord_parts(raw_parts: Any) -> tuple[tuple[tuple[float, ...], ...], ...]:
     if not isinstance(raw_parts, list):
         return ()
-    return tuple(
-        tuple(tuple(float(v) for v in pt) for pt in part if isinstance(pt, list))
-        for part in raw_parts
-        if isinstance(part, list)
-    )
+    parts: list[tuple[tuple[float, ...], ...]] = []
+    for part in raw_parts:
+        if not isinstance(part, list):
+            continue
+        coords = tuple(
+            tuple(float(v) for v in pt)
+            for pt in part
+            if isinstance(pt, list) and pt and all(_is_finite_real(v) for v in pt)
+        )
+        parts.append(coords)
+    return tuple(parts)
 
 
 def _parse_messages(raw: Mapping[str, Any]) -> tuple[SolverMessage, ...]:

@@ -18,16 +18,22 @@ _BBOX_LEN = 4
 _COORD_PAIR_LEN = 2
 
 
+def _finite_real(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 def _format_coords(coords: str | Sequence[float]) -> str:
     if isinstance(coords, str):
         stripped = coords.strip()
         if not stripped:
             raise ValueError("EDR coords WKT must be non-empty.")
         return stripped
-    if len(coords) != _COORD_PAIR_LEN or not all(math.isfinite(float(v)) for v in coords):
+    parsed = [_finite_real(v) for v in coords] if len(coords) == _COORD_PAIR_LEN else []
+    if len(parsed) != _COORD_PAIR_LEN or parsed[0] is None or parsed[1] is None:
         raise ValueError("EDR coords sequence must be a finite (lon, lat) pair.")
-    lon, lat = float(coords[0]), float(coords[1])
-    return f"POINT({lon:.15g} {lat:.15g})"
+    return f"POINT({parsed[0]:.15g} {parsed[1]:.15g})"
 
 
 def _format_bbox(bbox: str | Sequence[float]) -> str:
@@ -36,9 +42,10 @@ def _format_bbox(bbox: str | Sequence[float]) -> str:
         if not stripped:
             raise ValueError("EDR bbox must be non-empty.")
         return stripped
-    if len(bbox) != _BBOX_LEN or not all(math.isfinite(float(v)) for v in bbox):
+    parsed = [_finite_real(v) for v in bbox] if len(bbox) == _BBOX_LEN else []
+    if len(parsed) != _BBOX_LEN or any(v is None for v in parsed):
         raise ValueError("EDR bbox sequence must be 4 finite numbers (min_lon, min_lat, max_lon, max_lat).")
-    return ",".join(f"{float(v):.15g}" for v in bbox)
+    return ",".join(f"{v:.15g}" for v in parsed if v is not None)
 
 
 def _position_params(
@@ -105,7 +112,8 @@ def coverage_to_rows(coverage: Mapping[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(axes, Mapping):
         return []
     t_axis = axes.get("t")
-    t_values = list(t_axis.get("values", ())) if isinstance(t_axis, Mapping) else [None]
+    raw_t_values = t_axis.get("values") if isinstance(t_axis, Mapping) else None
+    t_values = list(raw_t_values) if isinstance(raw_t_values, list) else ([] if isinstance(t_axis, Mapping) else [None])
     param_meta = parameters if isinstance(parameters, Mapping) else {}
     rows: list[dict[str, Any]] = []
     for idx, timestamp in enumerate(t_values):
@@ -119,7 +127,8 @@ def coverage_to_rows(coverage: Mapping[str, Any]) -> list[dict[str, Any]]:
             if isinstance(vals, list) and idx < len(vals):
                 row[name] = vals[idx]
             meta = param_meta.get(name)
-            unit = meta.get("unit", {}).get("symbol") if isinstance(meta, Mapping) else None
+            raw_unit = meta.get("unit") if isinstance(meta, Mapping) else None
+            unit = raw_unit.get("symbol") if isinstance(raw_unit, Mapping) else None
             if isinstance(unit, str):
                 row[f"{name}_unit"] = unit
         rows.append(row)
@@ -144,7 +153,7 @@ def coverage_to_xarray(coverage: Mapping[str, Any]) -> Any:
     coords: dict[str, Any] = {}
     if isinstance(axes, Mapping):
         for axis_name, axis in axes.items():
-            if isinstance(axis, Mapping) and "values" in axis:
+            if isinstance(axis, Mapping) and isinstance(axis.get("values"), list):
                 coords[axis_name] = list(axis["values"])
     param_meta = parameters if isinstance(parameters, Mapping) else {}
     data_vars: dict[str, Any] = {}

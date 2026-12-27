@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -56,12 +57,14 @@ def _get_float(element: Any, *names: str) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        num = float(value)
+        return num if math.isfinite(num) else None
     if isinstance(value, str):
         try:
-            return float(value.strip())
+            num = float(value.strip())
         except ValueError:
             return None
+        return num if math.isfinite(num) else None
     return None
 
 
@@ -246,7 +249,11 @@ def _parse_bounds(root: Any) -> HonuaSceneBounds | None:
     bbox = _get_value(root, "bbox")
     if not isinstance(bbox, Sequence) or isinstance(bbox, (str, bytes)):
         return None
-    values = [float(item) for item in bbox if isinstance(item, (int, float)) and not isinstance(item, bool)]
+    values: list[float] = []
+    for item in bbox:
+        if not isinstance(item, (int, float)) or isinstance(item, bool) or not math.isfinite(item):
+            return None
+        values.append(float(item))
     if len(values) >= _BBOX_3D_LEN:
         return HonuaSceneBounds(
             min_longitude=values[0],
@@ -278,7 +285,11 @@ def _parse_coordinate(root: Any, property_name: str) -> HonuaSceneCoordinate | N
                 height=_get_float(coordinate, "height", "z"),
             )
     if isinstance(coordinate, Sequence) and not isinstance(coordinate, (str, bytes)):
-        values = [float(item) for item in coordinate if isinstance(item, (int, float)) and not isinstance(item, bool)]
+        values: list[float] = []
+        for item in coordinate:
+            if not isinstance(item, (int, float)) or isinstance(item, bool) or not math.isfinite(item):
+                return None
+            values.append(float(item))
         if len(values) >= _COORD_2D_LEN:
             return HonuaSceneCoordinate(
                 longitude=values[0],

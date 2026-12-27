@@ -114,8 +114,14 @@ def _ogc_scaling_params(request: CoverageRequest) -> dict[str, Any]:
         raise ValueError("Choose only one coverage scaling method (resolution, scale_factor, or scale_size).")
     result: dict[str, Any] = {}
     if request.resolution is not None:
-        res_vals = (request.resolution,) if isinstance(request.resolution, (int, float)) else request.resolution
-        result["resolution"] = ",".join(str(_positive_number(float(v), "resolution")) for v in res_vals)
+        res_vals = (
+            (request.resolution,)
+            if isinstance(request.resolution, (int, float)) and not isinstance(request.resolution, bool)
+            else request.resolution
+        )
+        if not isinstance(res_vals, Sequence):
+            raise ValueError("resolution must be a positive finite number.")
+        result["resolution"] = ",".join(str(_positive_number(v, "resolution")) for v in res_vals)
     if request.scale_factor is not None:
         result["scale-factor"] = str(_positive_number(request.scale_factor, "scale_factor"))
     if request.scale_size is not None:
@@ -222,7 +228,7 @@ def _wcs_scaling_params(request: WcsGetCoverageRequest) -> dict[str, Any]:
     if request.scale_factor is not None:
         result["SCALEFACTOR"] = str(_positive_number(request.scale_factor, "scale_factor"))
     if request.scale_axes is not None:
-        result["SCALEAXES"] = _serialize_axis_map(request.scale_axes, lambda val: _positive_number(float(val), "scale"))
+        result["SCALEAXES"] = _serialize_axis_map(request.scale_axes, lambda val: _positive_number(val, "scale"))
     if request.scale_extent:
         result["SCALEEXTENT"] = ",".join(_serialize_subset(item) for item in request.scale_extent)
     return result

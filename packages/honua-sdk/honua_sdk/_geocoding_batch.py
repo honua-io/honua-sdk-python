@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -243,7 +244,11 @@ def _parse_location_item(item: Mapping[str, Any], result_id: int, input_address:
     matched = coords is not None and (status is None or status.upper() != "U")
     longitude, latitude = (coords if matched and coords is not None else (None, None))
     raw_score = item.get("score", 0.0)
-    score = float(raw_score) if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool) else 0.0
+    score = (
+        float(raw_score)
+        if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool) and math.isfinite(raw_score)
+        else 0.0
+    )
     raw_addr = item.get("address")
     address = str(raw_addr) if raw_addr is not None else ""
     return BatchGeocodeLocation(

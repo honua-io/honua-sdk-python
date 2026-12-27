@@ -10,6 +10,7 @@ not differ between the two transports.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -131,12 +132,13 @@ def _extract_location_xy(location: Any) -> tuple[float, float] | None:
         return None
     raw_x = location.get("x")
     raw_y = location.get("y")
-    if raw_x is None or raw_y is None:
+    if raw_x is None or raw_y is None or isinstance(raw_x, bool) or isinstance(raw_y, bool):
         return None
     try:
-        return float(raw_x), float(raw_y)
+        x, y = float(raw_x), float(raw_y)
     except (TypeError, ValueError):
         return None
+    return (x, y) if math.isfinite(x) and math.isfinite(y) else None
 
 
 def _reverse_geocode_params(latitude: float, longitude: float, wkid: int) -> dict[str, Any]:
@@ -166,12 +168,18 @@ def _parse_forward_candidates(data: Mapping[str, Any]) -> list[GeocodeResult]:
         if coords is None:
             continue
         longitude, latitude = coords
+        raw_score = candidate.get("score", 0.0)
+        score = (
+            float(raw_score)
+            if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool) and math.isfinite(raw_score)
+            else 0.0
+        )
         results.append(
             GeocodeResult(
                 address=candidate.get("address", ""),
                 longitude=longitude,
                 latitude=latitude,
-                score=float(candidate.get("score", 0)),
+                score=score,
                 attributes=candidate.get("attributes", {}),
             )
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from html import unescape
@@ -15,7 +16,7 @@ _VERSION_RE = re.compile(
     re.IGNORECASE,
 )
 _WFS_FT_RE = re.compile(r"<(?:[\w.-]+:)?FeatureType\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?FeatureType>", re.IGNORECASE)
-_WMS_LAYER_TOKEN_RE = re.compile(r"<(/?)(?:[\w.-]+:)?Layer\b[^>]*>", re.IGNORECASE)
+_WMS_LAYER_TOKEN_RE = re.compile(r"<(/?)(?:[\w.-]+:)?Layer\b[^>]*?(/?)>", re.IGNORECASE)
 _WMTS_LAYER_RE = re.compile(r"<(?:[\w.-]+:)?Layer\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?Layer>", re.IGNORECASE)
 _STYLE_BLOCK_RE = re.compile(
     r"<(?:[\w.-]+:)?Style\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?Style>",
@@ -168,9 +169,10 @@ def _parse_wgs84_bbox(block: str) -> tuple[float, float, float, float] | None:
     if len(lower) < _MIN_BBOX_NUMS or len(upper) < _MIN_BBOX_NUMS:
         return None
     try:
-        return (float(lower[0]), float(lower[1]), float(upper[0]), float(upper[1]))
+        coords = (float(lower[0]), float(lower[1]), float(upper[0]), float(upper[1]))
     except ValueError:
         return None
+    return coords if all(math.isfinite(c) for c in coords) else None
 
 
 def _parse_geo_bbox(block: str) -> tuple[float, float, float, float] | None:
@@ -187,9 +189,10 @@ def _parse_geo_bbox(block: str) -> tuple[float, float, float, float] | None:
     if any(v is None for v in vals):
         return None
     try:
-        return (float(vals[0] or 0), float(vals[1] or 0), float(vals[2] or 0), float(vals[3] or 0))
+        coords = (float(vals[0] or 0), float(vals[1] or 0), float(vals[2] or 0), float(vals[3] or 0))
     except ValueError:
         return None
+    return coords if all(math.isfinite(c) for c in coords) else None
 
 
 def _extract_version(xml_text: str) -> str | None:
@@ -235,6 +238,12 @@ def _iter_wms_layer_blocks(xml_text: str) -> list[str]:
     blocks: list[str] = []
     for match in _WMS_LAYER_TOKEN_RE.finditer(xml_text):
         is_close = match.group(1) == "/"
+        is_self_closing = match.group(2) == "/"
+        if is_self_closing and not is_close:
+            if stack:
+                start, _ = stack[-1]
+                stack[-1] = (start, True)
+            continue
         if not is_close:
             if stack:
                 start, _ = stack[-1]

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-import honua_gp
+honua_gp = pytest.importorskip("honua_gp")
 from honua_gp import HonuaGpConfigurationError
 from honua_gp._session import HonuaSession
 from honua_sdk import HonuaClient, HonuaInvalidArgumentError

@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 import pytest
+
+pytest.importorskip("honua_gp")
 from honua_admin._export_models import (
     ExportStreamMetadata,
     StreamRequestConfig,

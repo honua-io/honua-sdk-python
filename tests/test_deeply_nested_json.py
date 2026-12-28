@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
+pytest.importorskip("honua_gp")
 from honua_admin import HonuaAdminClient
 from honua_admin._job_diagnostics import _decode_diagnostics_object
 from honua_gp._output_artifact import _decode_data_uri

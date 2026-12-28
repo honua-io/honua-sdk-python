@@ -33,7 +33,7 @@ jobs:
       - name: Install candidate SDK and test dependencies
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci.lock
-          python -m pip install --no-deps --no-build-isolation ./packages/honua-sdk
+          python -m pip install --no-deps --no-build-isolation -e ./packages/honua-sdk
       - name: Verify gRPC against the pinned server
         run: python -m pytest tests/grpc -q --run-integration --tb=short --junitxml=grpc-interop-junit.xml
       - name: Require that every live test ran
@@ -470,7 +470,10 @@ jobs:
           for package in sdk admin gp; do
             python -m build --wheel --no-isolation --outdir dist "packages/honua-$package"
           done
-          python -m pip install --no-index --find-links dist "honua-sdk[all]" honua-admin honua-gp
+          python .github/scripts/lock-smoke-wheels.py dist "$RUNNER_TEMP/wheels.lock"
+          sed -i 's/^honua-sdk==/honua-sdk[all]==/' "$RUNNER_TEMP/wheels.lock"
+          grep -q '^honua-sdk\[all\]==' "$RUNNER_TEMP/wheels.lock"
+          python -m pip install --require-hashes --no-index --find-links dist -r "$RUNNER_TEMP/wheels.lock"
           python -m pip check
 
       - name: Run every test against the real libraries
@@ -504,7 +507,10 @@ jobs:
       - name: Install the wheels with the ai extra
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r ".github/requirements/${{ matrix.lock }}.lock"
-          python -m pip install --no-index --find-links dist "honua-sdk[ai]" honua-admin
+          python .github/scripts/lock-smoke-wheels.py dist "$RUNNER_TEMP/wheels.lock"
+          sed -i 's/^honua-sdk==/honua-sdk[ai]==/' "$RUNNER_TEMP/wheels.lock"
+          grep -q '^honua-sdk\[ai\]==' "$RUNNER_TEMP/wheels.lock"
+          python -m pip install --require-hashes --no-index --find-links dist -r "$RUNNER_TEMP/wheels.lock"
           python -m pip check
 
       - name: Print the framework versions

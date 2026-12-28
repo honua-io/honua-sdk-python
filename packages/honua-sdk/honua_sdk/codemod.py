@@ -163,10 +163,10 @@ def _call_replacements(
     node: ast.Call,
     index: _TokenIndex,
     path_str: str,
-    diagnostics: list[Diagnostic],
-) -> list[_Replacement]:
+) -> tuple[list[_Replacement], list[Diagnostic]]:
     existing_args = {kw.arg for kw in node.keywords if kw.arg is not None}
     replacements: list[_Replacement] = []
+    diagnostics: list[Diagnostic] = []
     for kw in node.keywords:
         if kw.arg is None:
             diagnostics.append(
@@ -199,7 +199,7 @@ def _call_replacements(
             end = index.to_offset(*tok.end)
             replacements.append(_Replacement(start=start, end=end, text=target))
             existing_args.add(target)
-    return replacements
+    return replacements, diagnostics
 
 
 def _attribute_replacement(node: ast.Attribute, index: _TokenIndex) -> _Replacement | None:
@@ -251,7 +251,9 @@ def transform_source(source: str, *, path: str = "<string>") -> FileResult:
             if rep is not None:
                 replacements.append(rep)
         elif isinstance(node, ast.Call):
-            replacements.extend(_call_replacements(node, index, path, diagnostics))
+            call_reps, call_diags = _call_replacements(node, index, path)
+            replacements.extend(call_reps)
+            diagnostics.extend(call_diags)
         elif isinstance(node, ast.Attribute):
             rep = _attribute_replacement(node, index)
             if rep is not None:
@@ -282,15 +284,21 @@ def iter_python_files(target: Path) -> list[Path]:
     return files
 
 
-def run_codemod(target: Path, *, write: bool = False) -> list[FileResult]:
-    """Run the upgrade codemod across a file or directory."""
+def preview_codemod(target: Path) -> list[FileResult]:
+    """Run the upgrade codemod in dry-run mode without modifying files."""
     results: list[FileResult] = []
     for path in iter_python_files(target):
         source = path.read_text(encoding="utf-8")
-        result = transform_source(source, path=str(path))
-        if write and result.changed:
-            path.write_text(result.updated, encoding="utf-8")
-        results.append(result)
+        results.append(transform_source(source, path=str(path)))
+    return results
+
+
+def apply_codemod(target: Path) -> list[FileResult]:
+    """Run the upgrade codemod and rewrite changed files in place."""
+    results = preview_codemod(target)
+    for item in results:
+        if item.changed:
+            item.path.write_text(item.updated, encoding="utf-8")
     return results
 
 
@@ -328,7 +336,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"error: path does not exist: {args.target}\n")
         return 2
 
-    results = run_codemod(args.target, write=bool(args.write))
+    results = apply_codemod(args.target) if args.write else preview_codemod(args.target)
     changed_files = [item for item in results if item.changed]
     for item in results:
         for diag in item.diagnostics:
@@ -351,10 +359,11 @@ __all__ = [
     "PARAMETER_RENAMES",
     "Diagnostic",
     "FileResult",
+    "apply_codemod",
     "build_parser",
     "iter_python_files",
     "main",
-    "run_codemod",
+    "preview_codemod",
     "transform_source",
 ]
 

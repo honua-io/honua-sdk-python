@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from honua_sdk.codemod import main, run_codemod, transform_source
+from honua_sdk.codemod import apply_codemod, main, preview_codemod, transform_source
 
 LEGACY_FIXTURE = '''\
 """Sample user module."""
@@ -137,11 +137,11 @@ def test_run_codemod_skips_cache_dirs_and_writes_in_place(tmp_path: Path) -> Non
     skipped.mkdir()
     (skipped / "ignored.py").write_text("client.export_web_map('svc')\n", encoding="utf-8")
 
-    dry = run_codemod(target, write=False)
+    dry = preview_codemod(target)
     assert [item.path for item in dry] == [mod]
     assert mod.read_text(encoding="utf-8") == "client.export_web_map('svc')\n"
 
-    applied = run_codemod(target, write=True)
+    applied = apply_codemod(target)
     assert len(applied) == 1
     assert applied[0].changed is True
     assert mod.read_text(encoding="utf-8") == "client.export_map('svc')\n"

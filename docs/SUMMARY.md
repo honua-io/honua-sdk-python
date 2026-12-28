@@ -30,6 +30,7 @@
 * [Collect a support bundle](diagnostic-bundles.md)
 * [Connect to a Honua MCP endpoint with HonuaMcpClient](mcp-client.md)
 * [Import the geoprocessing package](migration/gp-import.md)
+* [Upgrade codemods for major SDK renames](migration/upgrade-codemods.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
 * [OpenTelemetry tracing and metrics](observability.md)
 * [Sync offline replicas with ReplicaSyncClient and LocalReplicaStore](offline-replica-sync.md)

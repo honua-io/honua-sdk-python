@@ -76,8 +76,8 @@ class EditServer:
             if self.fault == "committed-negative":
                 self.rows[updates[0]["attributes"]["objectid"]]["attributes"].update(updates[0]["attributes"])
             return ApplyEditsResult.from_dict({
-                "updateResults": [{"success": False, "error": {"code": 1000}} for _ in updates],
-                "deleteResults": [{"success": False, "objectId": identifier, "error": {"code": 1003 if identifier not in self.rows else 1000}}
+                "updateResults": [{"success": False, "error": {"code": 1003}} for _ in updates],
+                "deleteResults": [{"success": False, "objectId": identifier, "error": {"code": 1011 if identifier not in self.rows else 1003}}
                                   for identifier in deletes],
             })
         response = {"addResults": [], "updateResults": [], "deleteResults": []}
@@ -104,7 +104,7 @@ def test_apply_edits_runs_real_operation_shape_and_checks_both_readbacks(bundle)
     client = EditServer()
     result = operations.apply_edits(client, ConformanceTarget("http://localhost:5000"), bundle)
     assert result["positive_operations"] == ["add", "update", "delete"]
-    assert result["negative_code"] == 1003
+    assert result["negative_code"] == 1011
     assert result["rollback_readback"] and result["positive_readback"] and result["cleanup_readback"]
     assert client.calls == [(2, 0, 0), (0, 1, 2), (1, 1, 1), (0, 0, 2)]
     assert not client.rows

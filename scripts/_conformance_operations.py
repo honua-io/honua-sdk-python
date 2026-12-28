@@ -214,8 +214,11 @@ def apply_edits(client: HonuaClient, target: ConformanceTarget, bundle: FixtureB
         _require(not failed.all_succeeded and all(not row.success for row in (*failed.update_results, *failed.delete_results)),
                  "failed atomic batch reports a committed edit")
         missing = failed.delete_results[-1]
-        _require(missing.object_id == missing_id and isinstance(missing.error, Mapping) and missing.error.get("code") == 1003,
-                 "missing-target delete did not preserve GeoServices DeleteNotFound (1003)")
+        _require(missing.object_id == missing_id and isinstance(missing.error, Mapping) and missing.error.get("code") == 1011,
+                 "missing-target delete did not preserve GeoServices ObjectMissing (1011)")
+        rolled_back = (failed.update_results[0], failed.delete_results[0])
+        _require(all(isinstance(row.error, Mapping) and row.error.get("code") == 1003 for row in rolled_back),
+                 "rolled-back sibling edits did not preserve GeoServices OperationRolledBack (1003)")
         check_rows({feature["id"]: feature for feature in baseline})
 
         update = positive["updates"][0]
@@ -234,7 +237,7 @@ def apply_edits(client: HonuaClient, target: ConformanceTarget, bundle: FixtureB
         updated = next(feature for feature in baseline if feature["id"] == "42")
         updated = {**updated, "attributes": {**updated["attributes"], **update["attributes"]}}
         check_rows({"42": updated, "added": positive["adds"][0]})
-        details = {"positive_operations": ["add", "update", "delete"], "negative_code": 1003,
+        details = {"positive_operations": ["add", "update", "delete"], "negative_code": 1011,
                    "rollback_readback": True, "positive_readback": True, "allocated_ids": [value for key, value in ids.items() if key != "8"], "missing_target_id": missing_id}
     finally:
         remaining = ours()

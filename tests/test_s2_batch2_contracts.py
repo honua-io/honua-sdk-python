@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import honua_gp
 import pytest
+
+honua_gp = pytest.importorskip("honua_gp")
 from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
 from honua_gp._output_artifact import read_output_artifact
 from honua_gp._process_jobs import submit_and_wait

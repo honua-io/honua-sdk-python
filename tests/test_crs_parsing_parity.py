@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pytest
+
+pytest.importorskip("honua_gp")
 from honua_gp._process_tools import _coerce_srid
 from honua_gp._spatial_select import _srid_from_mapping
 from honua_sdk._geocoding_batch import _extract_response_wkid

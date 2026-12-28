@@ -26,6 +26,14 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.7.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.7.0...python-sdk-v0.7.1) (2026-12-28)
+
+
+### Features
+
+* **geoparquet:** add native GeoParquet 2.0 geometry/geography decoding ([#744](https://github.com/honua-io/honua-sdk-python/issues/744)) ([904a8cc](https://github.com/honua-io/honua-sdk-python/commit/904a8cc96f72042bfe96835d236df385703c63db))
+* **mcp:** add prompts/list and prompts/get support ([#743](https://github.com/honua-io/honua-sdk-python/issues/743)) ([d9520ed](https://github.com/honua-io/honua-sdk-python/commit/d9520ed77993757ce5a14abb4c129c2c1e15ae44))
+
 ## [0.7.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.6.1...python-sdk-v0.7.0) (2026-12-27)
 
 

@@ -26,6 +26,13 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.7.2](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.7.1...python-sdk-v0.7.2) (2026-12-28)
+
+
+### Features
+
+* **migration:** add automated upgrade codemods for major SDK API renames ([#747](https://github.com/honua-io/honua-sdk-python/issues/747)) ([0ba2419](https://github.com/honua-io/honua-sdk-python/commit/0ba24198665afb272a7f2137199256f5684e64ef))
+
 ## [0.7.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.7.0...python-sdk-v0.7.1) (2026-12-28)
 
 

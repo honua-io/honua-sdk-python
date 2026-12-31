@@ -123,7 +123,7 @@ is not guaranteed to exist. Within the client context above, request it with
 ## OGC API Tiles
 
 Tileset discovery returns JSON. Tile requests return bytes. By default, the
-server chooses the tile encoding (typically Mapbox vector tiles). Pass
+server chooses the tile encoding (typically MVT vector tiles). Pass
 `response_format="png"` to request a rendered raster tile through the OGC
 `f=png` query parameter. Only pass `extra_params` supported by the endpoint;
 Honua OGC Tiles does not accept a `style` query parameter. If `extra_params`
